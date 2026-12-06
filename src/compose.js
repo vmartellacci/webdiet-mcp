@@ -1,0 +1,190 @@
+// create_post "num tiro só": artigo + rascunho → foto automática, layout, slide de fonte, validação de caber,
+// checagem de números contra o artigo, link do app (ou specUrl) e legenda pronta.
+import { validate, summarize, TYPE_TITLES, FIT } from './schema.js';
+import { buildLink, buildSpecUrlLink } from './link.js';
+import { searchPhotos } from './photos.js';
+import { readArticle, numbersIn } from './articles.js';
+import { captionTemplate } from './style.js';
+import { hostSpec, DEFAULT_LINK_MAX } from './hosting.js';
+
+const plain = (t) => String(t || '').replace(/[*|]/g, '').trim();
+const STOP = new Set('a an the of in on for and or with without to by from among versus vs during after before effect effects impact association associations randomized randomised controlled trial study systematic review meta analysis cohort adults patients participants people individuals risk using based among older young'.split(' '));
+
+/** Consulta de foto (em inglês) a partir do artigo: palavras do título e MeSH, sem jargão de método. */
+export function photoQueryFromArticle(a) {
+  const kw = (a.palavras || []).filter((k) => k.split(' ').length <= 3).slice(0, 3);
+  const t = String(a.titulo || '').toLowerCase().replace(/[^a-z\s-]/g, ' ').split(/\s+/).filter((w) => w.length > 3 && !STOP.has(w)).slice(0, 4).join(' ');
+  return [t, ...kw].filter(Boolean).join('|') || 'healthy food nutrition';
+}
+
+// Temas comuns → buscas concretas que costumam ter foto livre (quando os termos do artigo não acham nada)
+const TOPIC_PHOTOS = [
+  [/resistance|strength|muscle|exercis|training|physical activity|sarcopen/i, 'woman lifting dumbbells gym|strength training weights'],
+  [/creatin|supplement|protein powder|whey/i, 'protein shake supplement|dietary supplement capsules'],
+  [/diabet|glucose|insulin|glyc/i, 'blood glucose meter|diabetes test'],
+  [/obes|weight loss|body weight|adipos|bmi|glp-?1|semaglut|tirzepat/i, 'bathroom scale weight|measuring tape waist'],
+  [/sleep|circadian|insomn/i, 'person sleeping bed'],
+  [/ultra-?processed|fast food|snack|sugar|beverage|soda/i, 'fast food burger fries|processed food supermarket'],
+  [/coffee|caffeine/i, 'cup of coffee'],
+  [/thyroid|endocrin|hormon/i, 'doctor patient consultation'],
+  [/pregnan|infant|child|pediatr/i, 'mother baby'],
+  [/elder|older adults|aging|ageing/i, 'elderly people walking park'],
+];
+export function photoFallbacks(a, spec) {
+  const hay = [a && a.titulo, a && (a.palavras || []).join(' '), spec && spec.capa && spec.capa.headline].filter(Boolean).join(' ');
+  const out = TOPIC_PHOTOS.filter(([re]) => re.test(hay)).map(([, q]) => q);
+  out.push('healthy food plate|vegetables fruits');
+  return out;
+}
+
+function pickPhoto(fotos, tall) {
+  const ok = fotos.filter((f) => f.largura >= 1080 || (tall && f.altura >= 1350));
+  const pref = (f) => (/CC0|PDM|public domain/i.test(f.licenca) ? 0.2 : /BY-SA/i.test(f.licenca) ? -0.1 : 0);
+  const pool = (ok.length ? ok : fotos).map((f, i) => ({ f, s: -i * 0.05 + pref(f) + (tall ? (f.altura > f.largura ? 0.2 : 0) : (f.largura / f.altura < 1.05 && f.largura / f.altura > 0.6 ? 0.15 : 0)) }));
+  pool.sort((a, b) => b.s - a.s);
+  return pool.length ? pool[0].f : null;
+}
+
+/** Citação que cabe no slide: encurta o título do artigo (o completo vai na legenda). */
+export function shortCitation(art, max) {
+  if (art.citacao.length <= max) return art.citacao;
+  const t = String(art.titulo || '').replace(/\.$/, ''), i = art.citacao.indexOf(t);
+  if (i < 0) return art.citacao.slice(0, max - 1) + '…';
+  const room = max - (art.citacao.length - t.length) - 1;
+  const cut = t.slice(0, Math.max(20, room)).replace(/\s+\S*$/, '') + '…';
+  return art.citacao.slice(0, i) + cut + art.citacao.slice(i + t.length);
+}
+
+/** Números citados no spec que não aparecem no artigo (tolerando arredondamento). */
+export function unmatchedNumbers(spec, art) {
+  if (!art || !art.numeros_do_artigo || !art.numeros_do_artigo.length) return [];
+  const src = art.numeros_do_artigo.map(Number).filter(isFinite);
+  numbersIn(art.citacao).forEach((n) => src.push(+n));
+  const match = (v) => src.some((s) => { const a = Math.abs(s), b = Math.abs(v); if (a === b) return true; const dec = (String(v).split('.')[1] || '').length; if (!dec && b < 10) return false; return Math.abs(+a.toFixed(dec) - b) < 1e-9; });
+  const out = [];
+  const scan = (path, t) => numbersIn(String(t || '').replace(/\b(19|20)\d{2}\b/g, ' '), 'pt').forEach((n) => { if (!match(+n)) out.push(`${path}: ${String(n).replace('.', ',')}`); });
+  if (spec.capa) { scan('capa.headline', spec.capa.headline); scan('capa.sub', spec.capa.sub); }
+  (spec.slides || []).forEach((x, i) => {
+    if (x.tipo === 'fonte') return;
+    ['titulo', 'corpo', 'numero', 'rotulo'].forEach((k) => x[k] && scan(`slides[${i}].${k}`, x[k]));
+    (x.itens || []).forEach((t, j) => scan(`slides[${i}].itens[${j}]`, t));
+    (x.barras || []).forEach((b, j) => { scan(`slides[${i}].barras[${j}]`, b.texto); });
+    if (x.tabela) x.tabela.linhas.forEach((l, j) => l.slice(1).forEach((t) => scan(`slides[${i}].tabela.linhas[${j}]`, t)));
+  });
+  if (spec.text) scan('text', spec.text);
+  return [...new Set(out)];
+}
+
+export function autoCaption(type, spec, art, extra = {}) {
+  const sl = spec.slides || [];
+  const txt = sl.find((x) => x.tipo === 'texto'), dados = sl.filter((x) => x.tipo === 'dado'), lista = sl.find((x) => x.tipo === 'lista'), fonte = sl.find((x) => x.tipo === 'fonte');
+  const f = {
+    gancho: type === 'texto' ? plain(spec.text) : plain(spec.capa.headline) + (spec.capa.sub ? ` (${plain(spec.capa.sub)})` : ''),
+    estudo: txt ? plain(txt.corpo).split(/\n\n/)[0] : '',
+    achado: dados.map((d) => `${plain(d.numero)} ${plain(d.rotulo)}.${d.corpo ? ' ' + plain(d.corpo) : ''}`).join('\n'),
+    pratica: lista ? lista.itens.map(plain) : [],
+    limites: fonte && fonte.limites ? fonte.limites.map(plain) : [],
+    fonte: art ? art.citacao : fonte ? plain(fonte.citacao) : '',
+    link: art && art.url ? art.url : '',
+    credito: spec.credito || '',
+    cta: fonte && fonte.cta ? plain(fonte.cta) : 'Salve pra consultar e manda pra um colega',
+    hashtags: ['nutricao', 'nutricionista', 'nutricaoclinica', 'cienciadanutricao', 'endocrinologia', 'evidenciascientificas', 'webdiet'],
+    alt: `${spec.foto ? 'Foto de fundo' + (extra.fotoTitulo ? ': ' + extra.fotoTitulo : '') + '. ' : ''}Texto da capa: "${type === 'texto' ? plain(spec.text) : plain(spec.capa.headline)}".`,
+    ...(extra.caption || {}),
+  };
+  return captionTemplate(f);
+}
+
+/**
+ * createPost({ type, spec, article, photo, photo_query, auto_photo, caption }, ctx)
+ * ctx: { appUrl, renderer, store, publicUrl, githubToken, linkMax }
+ */
+export async function createPost(input, ctx = {}) {
+  const type = input.type || 'carrossel';
+  const notes = [];
+  let art = null;
+  if (input.article) {
+    if (typeof input.article === 'string') art = await readArticle({ id: input.article });
+    else if (typeof input.article === 'object') art = input.article.citacao || input.article.titulo ? input.article : await readArticle(input.article);
+  }
+  // sem spec: rascunho pré-preenchido com o que dá para tirar do artigo; o modelo escreve o texto em pt-BR e chama de novo
+  if (!input.spec || (typeof input.spec === 'object' && !Object.keys(input.spec).length)) {
+    if (!art) return { status: 'erro', errors: ['informe "spec" ou "article" (DOI, PMID, URL ou o resultado de read_article)'] };
+    const draft = type === 'texto' ? { text: '', mode: 'block' } : {
+      capa: { tag: art.etiqueta_capa, headline: '', sub: '' },
+      ...(type === 'carrossel' ? { slides: [
+        { tipo: 'texto', tag: 'O achado', titulo: '', corpo: '', foto: true },
+        { tipo: 'dado', tag: 'Os números', numero: '', rotulo: '', barras: [], corpo: '' },
+        { tipo: 'lista', tag: 'Na prática', titulo: 'O que levar pro *consultório*', itens: [] },
+        { tipo: 'fonte', tag: 'Fonte e limites', titulo: 'De onde vem *isso*', citacao: art.citacao, limites: [] },
+      ] } : {}),
+    };
+    return { status: 'precisa_texto', draft, article: art, limits: FIT,
+      next: 'Escreva em pt-BR, no tom WebDiet, os campos vazios do "draft" usando só os números de article.extraido / article.resumo (headline ≤ 12 palavras com *palavra-chave*; limites traduzidos de article.extraido.limitacoes_declaradas). Depois chame create_post de novo com { type, spec: draft preenchido, article: "<o mesmo id>" }.' };
+  }
+  let spec = typeof input.spec === 'string' ? JSON.parse(input.spec) : JSON.parse(JSON.stringify(input.spec));
+  if (spec.fotoUrl && !spec.foto) { spec.foto = spec.fotoUrl; delete spec.fotoUrl; }
+
+  if (type !== 'texto') {
+    spec.capa = spec.capa || {};
+    if (art && !spec.capa.tag) spec.capa.tag = art.etiqueta_capa;
+    if (type === 'carrossel' && art) {
+      spec.slides = spec.slides || [];
+      let fonte = spec.slides.find((x) => x && (x.tipo === 'fonte' || x.citacao || (!x.tipo && Array.isArray(x.limites))));
+      if (!fonte) {
+        const lim = spec.limites || input.limites;
+        if (!lim || !lim.length) return { status: 'erro', errors: ['carrossel sem slide "fonte": inclua um slide { tipo: "fonte", limites: [2 a 4 limitações em pt-BR] } (a citação eu preencho do artigo).'] };
+        fonte = { tipo: 'fonte', limites: lim }; spec.slides.push(fonte);
+      }
+      delete spec.limites;
+      fonte.tipo = 'fonte';
+      if (!fonte.citacao) fonte.citacao = shortCitation(art, FIT.fonte.citacao);
+    }
+  }
+  // foto automática
+  let chosen = null, alternatives = [];
+  if (input.photo) spec.foto = input.photo;
+  if (!spec.foto && input.auto_photo !== false && !(type !== 'texto' && spec.layout === 'tipografico')) {
+    const q0 = input.photo_query || (art ? photoQueryFromArticle(art) : type === 'texto' ? 'healthy food plate' : plain(spec.capa && spec.capa.headline));
+    try {
+      const tall = (spec.formato || spec.format) === 'story' || type === 'texto';
+      const tries = [q0, ...(input.photo_query ? [] : photoFallbacks(art, spec))].filter((x, i, a) => x && a.indexOf(x) === i).slice(0, 3);
+      let q = q0, r = { fotos: [] };
+      for (q of tries) { r = await searchPhotos(q, 8, { tall }); chosen = pickPhoto(r.fotos, tall); if (chosen) break; }
+      alternatives = r.fotos.filter((f) => f !== chosen).slice(0, 4).map((f) => ({ url: f.url, thumb: f.thumb, credito: f.credito, licenca: f.licenca }));
+      if (chosen) { spec.foto = chosen.url; if (!spec.credito) spec.credito = chosen.credito; notes.push(`Foto escolhida automaticamente para "${q}": ${chosen.credito} (${chosen.pagina}). Para trocar, chame de novo com "photo" = url de uma das alternativas ou com "photo_query" em inglês.`); }
+      else notes.push(`Nenhuma foto livre para "${q0}"; passe "photo_query" em inglês, mais concreta (ex.: "woman lifting dumbbells gym").`);
+    } catch (e) { notes.push('busca de foto falhou: ' + e.message); }
+  }
+  if (type !== 'texto' && !spec.layout) spec.layout = type === 'cartao' ? (spec.foto ? 'cartao' : 'tipografico') : (spec.foto ? 'sobre' : 'tipografico');
+
+  const v = validate(type, spec);
+  if (!v.ok) return { status: 'erro', errors: v.errors, warnings: v.warnings, spec: v.spec || spec, photo: chosen, alternatives, notes,
+    next: 'Corrija os campos listados (encurte sem perder os números) e chame create_post de novo com o mesmo article.' };
+  const warnings = [...v.warnings];
+  const nums = unmatchedNumbers(v.spec, art);
+  if (nums.length) warnings.push('Números que não achei no artigo (confira se são conversão/arredondamento legítimo, senão troque pelo valor do artigo): ' + nums.join('; '));
+  if (art && art.forca_evidencia <= 2) warnings.push(`Desenho do estudo: ${art.desenho}. Evidência fraca para post científico; prefira ensaio clínico, coorte grande ou meta-análise.`);
+
+  // checagem visual (só onde há Chromium): renderiza pequeno e procura texto vazando ou fonte reduzida
+  let render = null;
+  if (ctx.renderer && input.check_render !== false && type !== 'texto') {
+    try {
+      const imgs = await ctx.renderer(type, v.spec, { imageType: 'jpeg', maxWidth: 360, checkFit: true });
+      const prob = imgs.map((im, i) => ({ i, a: [im.info && im.info.aviso, im.info && im.info.overflow ? 'texto passou da área útil (encosta no rodapé)' : ''].filter(Boolean) })).filter((x) => x.a.length);
+      render = { lâminas: imgs.length, problemas: prob.map((x) => `${x.i === 0 ? 'capa' : 'slides[' + (x.i - 1) + ']'}: ${x.a.join('; ')}`) };
+      if (prob.length) return { status: 'erro', errors: render.problemas.map((p) => p + ' — encurte esse slide.'), warnings, spec: v.spec, photo: chosen, alternatives, notes, next: 'Encurte os slides apontados e chame create_post de novo.' };
+    } catch (e) { notes.push('checagem visual indisponível: ' + e.message); }
+  }
+
+  let link = buildLink(type, v.spec, ctx.appUrl), via = 'spec';
+  const max = ctx.linkMax || DEFAULT_LINK_MAX;
+  if (link.length > max || (v.spec.foto && /^data:/.test(v.spec.foto))) {
+    const h = await hostSpec(v.spec, { store: ctx.store, publicUrl: ctx.publicUrl, githubToken: ctx.githubToken });
+    if (h && h.url) { link = buildSpecUrlLink(type, h.url, ctx.appUrl); via = 'specUrl/' + h.via; }
+    else warnings.push(`Link com ${link.length} caracteres (acima de ${max}): funciona no navegador, mas alguns apps de chat cortam links longos. Para encurtar, rode o servidor com PUBLIC_URL (ou GITHUB_TOKEN para gist).${h && h.erro ? ' Erro: ' + h.erro : ''}`);
+  }
+  const caption = autoCaption(type, v.spec, art, { fotoTitulo: chosen && chosen.titulo, caption: input.caption });
+  return { status: 'ok', type, title: TYPE_TITLES[type], link, link_via: via, link_length: link.length, summary: summarize(type, v.spec), warnings, notes, photo: chosen, alternatives, caption, spec: v.spec, render,
+    article: art ? { titulo: art.titulo, citacao: art.citacao, desenho: art.desenho, url: art.url } : null };
+}
