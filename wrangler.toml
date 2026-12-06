@@ -8,7 +8,7 @@ compatibility_flags = ["nodejs_compat"]
 APP_URL = "https://vmartellacci.github.io/texto-no-traco/"
 # Instagram da VivioMed (OAuth via Worker): preencha com o App ID do Meta App
 # (developers.facebook.com). O App Secret NUNCA vai aqui: npx wrangler secret put META_APP_SECRET
-META_APP_ID = ""
+META_APP_ID = "1145182458299229"
 # Chave de acesso (obrigatória no deploy dos testadores): npx wrangler secret put MCP_KEY
 # Limite por IP: RATE_PER_MIN (padrão 120 chamadas/min)
 
