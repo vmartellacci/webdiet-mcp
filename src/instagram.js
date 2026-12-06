@@ -109,8 +109,15 @@ export async function handleInstagram(request, env, fetchImpl = fetch) {
         '<p>Não achei nenhuma conta de negócio do Instagram ligada a uma Página do Facebook dessa conta.</p>' +
         '<p>Antes de conectar: no Meta Business Suite, ligue a conta de negócio do Instagram da VivioMed a uma Página do Facebook. Depois volte ao app e toque em <b>Conectar Instagram</b> de novo.</p>', 200);
     } catch (e) {
+      // Mostra o detalhe do erro do Graph (mensagem + código, nunca token) para
+      // a próxima tentativa já vir diagnosticada na própria página.
+      const g = e && e.body && e.body.error;
+      const detail = g && g.message
+        ? '<p><small>Detalhe do erro: ' + esc(g.message) + (g.code ? ' (código ' + esc(g.code) + (g.error_subcode ? '/' + esc(g.error_subcode) : '') + ')' : '') + '</small></p>'
+        : '';
       return errPage('Instagram da VivioMed — não consegui conectar',
         '<p>Não foi possível concluir a conexão com o Instagram agora. Pode ser a senha do app, a rede ou o link expirado. Volte ao app e toque em <b>Conectar Instagram</b> de novo.</p>' +
+        detail +
         '<p>Se o erro continuar, fale com quem cuida do servidor.</p>', 502);
     }
   }

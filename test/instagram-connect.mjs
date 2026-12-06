@@ -130,6 +130,7 @@ let state;
   const t = await r.text();
   ok(/não (foi )?possível|falhou/i.test(t), 'F2 erro do Graph: erro em pt-BR');
   ok(!t.includes(SHORT) && !t.includes(LONG), 'F3 erro do Graph: sem vazar token');
+  ok(t.includes('Error validating verification code'), 'F5 erro do Graph: detalhe do erro aparece na página (diagnóstico)');
   ok(await kv.get(IG_KEY) === null, 'F4 erro do Graph: nada guardado no KV');
 }
 
