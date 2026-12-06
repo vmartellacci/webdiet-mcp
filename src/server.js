@@ -10,6 +10,20 @@ import { createPost } from './compose.js';
 import { styleGuide, captionTemplate, artigoCarrosselPrompt, SCHEMA_DOC, EXAMPLE_GLP1 } from './style.js';
 
 export const VERSION = '1.1.0';
+
+// create_post: "type" e "tema" são OBRIGATÓRIOS — a IA não consegue gerar sem
+// perguntar ao usuário. Sem eles o zod recusa a chamada (nunca assuma formato/tema).
+export const CREATE_POST_INPUT = {
+  type: z.enum(TYPES).describe('OBRIGATÓRIO — pergunte ao usuário antes de gerar: carrossel | cartao | texto. A chamada é recusada sem ele; nunca assuma um formato.'),
+  tema: z.enum(['webdiet', 'viviomed']).optional().describe('Tema da marca: viviomed é o padrão, SEMPRE — só passe webdiet se o usuário pedir outro tema explicitamente. Se não informado, o servidor usa viviomed (protegido por senha no app — o link pede a senha; sem ela, abre em WebDiet).'),
+  spec: z.record(z.string(), z.any()).optional().describe('Spec no esquema de webdiet_style_guide (capa, slides, foto, credito…). Pode omitir etiqueta, citação, foto e layout.'),
+  article: z.union([z.string(), z.record(z.string(), z.any())]).optional().describe('DOI, PMID, PMCID ou URL do artigo, ou o objeto devolvido por read_article'),
+  photo: z.string().optional().describe('URL https da foto escolhida (desliga a escolha automática)'),
+  photo_query: z.string().optional().describe('Cena em inglês para a foto automática, ex.: "woman lifting dumbbells gym"'),
+  auto_photo: z.boolean().optional().describe('Escolher foto sozinho quando não houver (padrão true)'),
+  check_render: z.boolean().optional().describe('Conferir o caber renderizando (padrão true onde há Chromium)'),
+  caption: z.record(z.string(), z.any()).optional().describe('Sobrescreve campos da legenda (gancho, pratica, hashtags, alt…)'),
+};
 const RO = { readOnlyHint: true, destructiveHint: false, idempotentHint: true };
 const text = (t) => ({ type: 'text', text: t });
 const asJson = (o) => JSON.stringify(o, null, 1);
@@ -25,14 +39,14 @@ export function createServer(opts = {}) {
   const server = new McpServer(
     { name: 'webdiet-posts', title: 'WebDiet posts', version: VERSION, websiteUrl: 'https://github.com/vmartellacci/webdiet-mcp' },
     {
-      instructions: 'Transforma artigos científicos (nutrição, endocrinologia) em posts de Instagram da WebDiet já no design do app WebDiet posts. Antes de gerar qualquer post, pergunte ao usuário o tema da marca (WebDiet ou VivioMed), o tipo de post (carrossel científico, post com cartão ou texto no traço) e o visual — layout (Sobre a foto, Cartão, Faixa ou Tipográfico), variante (Grafite, Lima, Verde ou Claro) e formato (Post 1080×1350 ou Story 1080×1920; Quadrado só no texto no traço); só gere depois da resposta — nunca assuma WebDiet + carrossel + o mesmo visual. Se o usuário não escolher o visual, varie a cada post (o servidor varia sozinho quando o spec não traz o visual). Fluxo: search_articles ou read_article → escreva o spec em pt-BR com webdiet_style_guide (com "tema"/"theme" igual ao tema escolhido) → create_post com o parâmetro "tema" (escolhe a foto, confere tamanho e números, devolve link + legenda). Só números do artigo. Nada é publicado: o link abre o app para revisão humana.',
+      instructions: 'Transforma artigos científicos (nutrição, endocrinologia) em posts de Instagram já no design do app WebDiet posts. O TEMA É VIVIOMED, SEMPRE — só use outro tema (WebDiet) se o usuário pedir explicitamente. Antes de gerar qualquer post, pergunte ao usuário o tipo de post (carrossel científico, post com cartão ou texto no traço) e o visual — layout (Sobre a foto, Cartão, Faixa ou Tipográfico), variante (Grafite, Lima, Verde ou Claro) e formato (Post 1080×1350 ou Story 1080×1920; Quadrado só no texto no traço); só gere depois da resposta — nunca assuma o formato nem o mesmo visual. Se o usuário não escolher o visual, varie a cada post (o servidor varia sozinho quando o spec não traz o visual). Fluxo: search_articles ou read_article → escreva o spec em pt-BR com webdiet_style_guide (com "tema"/"theme" = "viviomed", só outro se o usuário pedir) → create_post com o parâmetro "tema" (escolhe a foto, confere tamanho e números, devolve link + legenda). Só números do artigo. Nada é publicado: o link abre o app para revisão humana.',
       ...(opts.jsonSchemaValidator ? { jsonSchemaValidator: opts.jsonSchemaValidator } : {}),
     },
   );
 
   server.registerTool('webdiet_style_guide', {
     title: 'Guia de estilo WebDiet',
-    description: 'Regras de marca (cores, fontes, logo, layouts), linguagem editorial (inspirada no @ofitfeed), regras de texto (pt-BR, só números reais, citar a fonte, declarar limitações, crédito da foto), esquema JSON do spec dos três tipos de post (texto, cartao, carrossel), limites de caracteres para caber no slide e um exemplo completo. O tema do conteúdo pode ser WebDiet ou VivioMed — pergunte ao usuário antes de gerar (o guia de marca aqui é o da WebDiet; o VivioMed usa a identidade dele no app). Chame antes de escrever um spec.',
+    description: 'Regras de marca (cores, fontes, logo, layouts), linguagem editorial (inspirada no @ofitfeed), regras de texto (pt-BR, só números reais, citar a fonte, declarar limitações, crédito da foto), esquema JSON do spec dos três tipos de post (texto, cartao, carrossel), limites de caracteres para caber no slide e um exemplo completo. O tema do conteúdo é VivioMed, sempre — só outro tema (WebDiet) se o usuário pedir (o guia de marca aqui é o da WebDiet; o VivioMed usa a identidade dele no app). Chame antes de escrever um spec.',
     inputSchema: { section: z.enum(['tudo', 'marca', 'estilo', 'texto', 'esquema', 'exemplo']).optional().describe('Parte do guia; padrão "tudo"') },
     annotations: { title: 'Guia de estilo WebDiet', ...RO, openWorldHint: false },
   }, async ({ section }) => ({ content: [text(styleGuide(section || 'tudo'))] }));
@@ -90,22 +104,12 @@ export function createServer(opts = {}) {
 
   server.registerTool('create_post', {
     title: 'Criar post pronto no app WebDiet posts',
-    description: `Caminho feliz num tiro: recebe o spec (rascunho em pt-BR) e o artigo (DOI/PMID/URL ou o resultado de read_article) e devolve o link do app (${appUrl}) que abre o post já desenhado, mais a legenda com citação e crédito. Antes de chamar, pergunte ao usuário o tema da marca (WebDiet ou VivioMed) e o formato (carrossel, cartao ou texto) — passe o tema no parâmetro "tema" (ele viaja no spec/link; "viviomed" é protegido por senha no app). Sozinho ele: escolhe a foto de licença livre (se não vier "photo"), escolhe o layout, completa a etiqueta da capa e o slide de fonte com a citação do artigo, deduz o tipo de slide, confere se cada texto cabe (erros dizem o campo e quanto cortar), confere se os números batem com o artigo e encurta o link (specUrl) quando passa do limite. Só com "article" e sem spec, devolve um rascunho pré-preenchido + os fatos do artigo para você escrever o texto e chamar de novo. Não publica nada.`,
-    inputSchema: {
-      type: z.enum(TYPES).optional().describe('carrossel (padrão) | cartao | texto'),
-      tema: z.enum(['webdiet', 'viviomed']).optional().describe('Tema da marca: webdiet (padrão) ou viviomed (protegido por senha no app — o link pede a senha; sem ela, abre em WebDiet). Pergunte ao usuário antes de gerar; não assuma.'),
-      spec: z.record(z.string(), z.any()).optional().describe('Spec no esquema de webdiet_style_guide (capa, slides, foto, credito…). Pode omitir etiqueta, citação, foto e layout.'),
-      article: z.union([z.string(), z.record(z.string(), z.any())]).optional().describe('DOI, PMID, PMCID ou URL do artigo, ou o objeto devolvido por read_article'),
-      photo: z.string().optional().describe('URL https da foto escolhida (desliga a escolha automática)'),
-      photo_query: z.string().optional().describe('Cena em inglês para a foto automática, ex.: "woman lifting dumbbells gym"'),
-      auto_photo: z.boolean().optional().describe('Escolher foto sozinho quando não houver (padrão true)'),
-      check_render: z.boolean().optional().describe('Conferir o caber renderizando (padrão true onde há Chromium)'),
-      caption: z.record(z.string(), z.any()).optional().describe('Sobrescreve campos da legenda (gancho, pratica, hashtags, alt…)'),
-    },
+    description: `Caminho feliz num tiro: recebe o spec (rascunho em pt-BR) e o artigo (DOI/PMID/URL ou o resultado de read_article) e devolve o link do app (${appUrl}) que abre o post já desenhado, mais a legenda com citação e crédito. ANTES DE CHAMAR, PERGUNTE AO USUÁRIO o formato (carrossel, cartao ou texto): "type" é OBRIGATÓRIO e a chamada é recusada sem ele. O tema é VIVIOMED, SEMPRE — só passe "tema": "webdiet" se o usuário pedir outro tema explicitamente; sem "tema" o servidor usa viviomed (ele viaja no spec/link; "viviomed" é protegido por senha no app). Sozinho ele: escolhe a foto de licença livre (se não vier "photo"), escolhe o layout, completa a etiqueta da capa e o slide de fonte com a citação do artigo, deduz o tipo de slide, confere se cada texto cabe (erros dizem o campo e quanto cortar), confere se os números batem com o artigo e encurta o link (specUrl) quando passa do limite. Só com "article" e sem spec, devolve um rascunho pré-preenchido + os fatos do artigo para você escrever o texto e chamar de novo. Não publica nada.`,
+    inputSchema: CREATE_POST_INPUT,
     annotations: { title: 'Criar post (link do app + legenda)', ...RO, openWorldHint: true },
   }, async (input) => {
     let r;
-    try { r = await createPost({ ...input, type: input.type || 'carrossel' }, ctx); }
+    try { r = await createPost(input, ctx); }
     catch (e) { return { isError: true, content: [text('Falhou: ' + e.message)] }; }
     if (r.status === 'erro') return { isError: true, content: [text(`Não criei o post. Corrija e chame de novo:\n- ${r.errors.join('\n- ')}${r.next ? '\n\n' + r.next : ''}`)], structuredContent: r };
     if (r.status === 'precisa_texto') return { content: [text(`Artigo lido: ${r.article.titulo} (${r.article.desenho}).\n${r.next}\n\nRascunho:\n${asJson(r.draft)}\n\nFatos do artigo:\n${asJson({ citacao: r.article.citacao, extraido: r.article.extraido, resumo: r.article.resumo })}`)], structuredContent: r };
@@ -154,10 +158,10 @@ export function createServer(opts = {}) {
     artigo: z.string().optional().describe('DOI, PMID, link ou texto do artigo (opcional)'),
     tema: z.string().optional().describe('Tema para buscar artigos, se não houver artigo (ex.: "creatina em idosos") — é o assunto da busca, não a marca'),
     marca: z.enum(['webdiet', 'viviomed']).optional().describe('Tema da marca: webdiet ou viviomed. Se não informado, pergunte ao usuário antes de gerar.'),
-    tipo: z.enum(TYPES).optional().describe('carrossel (padrão), cartao ou texto'),
+    tipo: z.enum(TYPES).optional().describe('carrossel, cartao ou texto — se não informado, pergunte ao usuário antes de gerar; nunca assuma carrossel.'),
     foto: z.string().optional().describe('URL de foto já escolhida (opcional)'),
   };
-  const promptFn = async ({ artigo, tema, marca, tipo, foto }) => ({ messages: [{ role: 'user', content: { type: 'text', text: artigoCarrosselPrompt({ artigo, tema, marca, tipo: tipo || 'carrossel', foto }) } }] });
+  const promptFn = async ({ artigo, tema, marca, tipo, foto }) => ({ messages: [{ role: 'user', content: { type: 'text', text: artigoCarrosselPrompt({ artigo, tema, marca, tipo, foto }) } }] });
   server.registerPrompt('artigo_carrossel', { title: 'Artigo → carrossel WebDiet', description: 'Cole ou busque um artigo; o modelo pergunta o tema (WebDiet ou VivioMed) e o formato, lê, escreve em pt-BR na voz do tema escolhido, cria o post e devolve link + legenda.', argsSchema: promptArgs }, promptFn);
   server.registerPrompt('post_cientifico', { title: 'Post científico WebDiet (por tema)', description: 'Mesmo fluxo, partindo de um tema: busca o estudo, lê, escreve, cria o post.', argsSchema: promptArgs }, promptFn);
 

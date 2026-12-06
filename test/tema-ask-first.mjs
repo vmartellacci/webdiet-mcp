@@ -1,5 +1,5 @@
-// v1.7: antes de gerar, a IA pergunta tema (WebDiet ou VivioMed) + formato — e o "tema"
-// viaja no spec/link. O MCP nunca assume WebDiet.
+// v1.7: antes de gerar, a IA pergunta o FORMATO — e o "tema" é VivioMed, sempre
+// (só outro tema se o Victor pedir). O MCP nunca assume WebDiet nem carrossel.
 // Fixture do Victor (potássio oral / JAHA 2026): o spec veio com handle "@viviomed" mas SEM
 // o campo "tema", e o app caiu em WebDiet. Aqui o servidor tem que emitir "tema":"viviomed"
 // quando o tema escolhido for VivioMed (e "webdiet" quando for WebDiet).
@@ -43,13 +43,14 @@ ok(validate('texto', { text: 'o potássio protege o coração', theme: 'viviomed
 ok(!validate('texto', { text: 'frase', theme: 'foo' }).ok, 'schema: theme inválido é rejeitado');
 ok(styleGuide('esquema').includes('"tema": "webdiet" | "viviomed"'), 'esquema: documenta o campo tema');
 
-// 2. o prompt do fluxo pergunta antes de gerar e não assume WebDiet
+// 2. o prompt do fluxo pergunta o FORMATO antes de gerar; o tema é VivioMed, sempre
 const p0 = artigoCarrosselPrompt({});
-for (const s of ['PERGUNTE ANTES DE GERAR', 'WebDiet ou VivioMed', 'carrossel científico', 'post com cartão', 'texto no traço', 'nunca assuma WebDiet + carrossel']) ok(p0.includes(s), 'prompt sem marca: contém "' + s + '"');
-ok(p0.includes('da WebDiet ou da VivioMed'), 'prompt sem marca: abertura apresenta as duas marcas');
+for (const s of ['PERGUNTE ANTES DE GERAR', 'VivioMed (sempre', 'carrossel científico', 'post com cartão', 'texto no traço', 'nunca assuma o formato']) ok(p0.includes(s), 'prompt sem marca: contém "' + s + '"');
+ok(p0.includes('da VivioMed'), 'prompt sem marca: abertura é VivioMed');
+ok(!p0.includes('qual tema da marca'), 'prompt sem marca: não pergunta o tema');
 const pV = artigoCarrosselPrompt({ marca: 'viviomed' });
 ok(pV.includes('da VivioMed'), 'prompt marca viviomed: abertura é VivioMed');
-ok(pV.includes('Tema já escolhido: viviomed'), 'prompt marca viviomed: registra o tema escolhido');
+ok(pV.includes('Tema escolhido pelo usuário: viviomed'), 'prompt marca viviomed: registra o tema escolhido');
 const pW = artigoCarrosselPrompt({ marca: 'webdiet' });
 ok(pW.includes('da WebDiet (@webdiet.com.br)'), 'prompt marca webdiet: abertura é WebDiet');
 
@@ -80,9 +81,10 @@ ok(r.status === 'precisa_texto', 'create_post rascunho: status precisa_texto');
 ok(r.draft.tema === 'viviomed', 'create_post rascunho: draft carrega tema viviomed');
 ok(r.next.includes('viviomed'), 'create_post rascunho: instrução cita o tema');
 
-// 6. o servidor instrui a IA a perguntar (fonte do server.js)
+// 6. o servidor instrui a IA: tema é VivioMed sempre; formato sempre perguntado (fonte do server.js)
 const serverSrc = readFileSync(new URL('../src/server.js', import.meta.url), 'utf8');
-ok(serverSrc.includes('pergunte ao usuário o tema da marca (WebDiet ou VivioMed)'), 'server: instructions mandam perguntar tema + formato');
+ok(serverSrc.includes('O TEMA É VIVIOMED, SEMPRE'), 'server: instructions dizem VivioMed sempre');
+ok(serverSrc.includes('pergunte ao usuário o tipo de post'), 'server: instructions mandam perguntar o formato');
 ok(serverSrc.includes("tema: z.enum(['webdiet', 'viviomed'])"), 'server: create_post tem o parâmetro tema');
 ok(!/na voz WebDiet/.test(serverSrc), 'server: nenhuma descrição diz "na voz WebDiet"');
 

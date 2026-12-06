@@ -170,8 +170,8 @@ export async function createPost(input, ctx = {}) {
   // sem spec: rascunho pré-preenchido com o que dá para tirar do artigo; o modelo escreve o texto em pt-BR e chama de novo
   if (!input.spec || (typeof input.spec === 'object' && !Object.keys(input.spec).length)) {
     if (!art) return { status: 'erro', errors: ['informe "spec" ou "article" (DOI, PMID, URL ou o resultado de read_article)'] };
-    const draft = type === 'texto' ? { text: '', mode: 'block', theme: input.tema || 'webdiet' } : {
-      tema: input.tema || 'webdiet',
+    const draft = type === 'texto' ? { text: '', mode: 'block', theme: input.tema || 'viviomed' } : {
+      tema: input.tema || 'viviomed',
       capa: { tag: art.etiqueta_capa, headline: '', sub: '' },
       ...(type === 'carrossel' ? { slides: [
         { tipo: 'texto', tag: 'O achado', titulo: '', corpo: '', foto: true },
@@ -183,13 +183,15 @@ export async function createPost(input, ctx = {}) {
     const d = varyVisual(type, draft, art.titulo);
     delete d.layout; // o layout fica para a segunda chamada, quando a foto já existe (ele depende dela)
     return { status: 'precisa_texto', draft: d, article: art, limits: FIT,
-      next: 'Escreva em pt-BR, no tom WebDiet, os campos vazios do "draft" usando só os números de article.extraido / article.resumo (headline ≤ 12 palavras com *palavra-chave*; limites traduzidos de article.extraido.limitacoes_declaradas). Use o tema "' + (input.tema || 'webdiet') + '" no campo "tema" (carrossel/cartão) ou "theme" (texto). O visual do draft (variante, formato) já varia e o layout é escolhido junto com a foto; ajuste se quiser, mas não volte tudo para o padrão sobre/grafite/post. Depois chame create_post de novo com { type, tema: "' + (input.tema || 'webdiet') + '", spec: draft preenchido, article: "<o mesmo id>" }.' };
+      next: 'Escreva em pt-BR, no tom WebDiet, os campos vazios do "draft" usando só os números de article.extraido / article.resumo (headline ≤ 12 palavras com *palavra-chave*; limites traduzidos de article.extraido.limitacoes_declaradas). Use o tema "' + (input.tema || 'viviomed') + '" no campo "tema" (carrossel/cartão) ou "theme" (texto). O visual do draft (variante, formato) já varia e o layout é escolhido junto com a foto; ajuste se quiser, mas não volte tudo para o padrão sobre/grafite/post. Depois chame create_post de novo com { type, tema: "' + (input.tema || 'viviomed') + '", spec: draft preenchido, article: "<o mesmo id>" }.' };
   }
   let spec = typeof input.spec === 'string' ? JSON.parse(input.spec) : JSON.parse(JSON.stringify(input.spec));
   if (spec.fotoUrl && !spec.foto) { spec.foto = spec.fotoUrl; delete spec.fotoUrl; }
-  // tema da marca escolhido pelo usuário (perguntado antes de gerar): manda no spec/link.
+  // tema da marca: VivioMed, sempre — só outro tema se o usuário pedir. Sem tema
+  // explícito (parâmetro ou spec), o padrão é viviomed, nunca webdiet.
   // No app o campo é "tema" no cartao/carrossel e "theme" no texto (spec.js aceita os dois).
-  if (input.tema) { if (type === 'texto') spec.theme = input.tema; else spec.tema = input.tema; }
+  const tema = input.tema || (type === 'texto' ? spec.theme : spec.tema) || 'viviomed';
+  if (type === 'texto') spec.theme = tema; else spec.tema = tema;
 
   if (type !== 'texto') {
     spec.capa = spec.capa || {};
