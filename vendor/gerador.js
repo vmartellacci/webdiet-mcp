@@ -1,0 +1,483 @@
+/* WebDiet · Gerador de posts — renderizador compartilhado (página web + CLI headless)
+   Linguagem visual "ofit" (inspirada em jornalismo de bem-estar: capa com degradê + pílula,
+   miolo em papel com cartão de foto, régua de rodapé) com a identidade WebDiet:
+   Fraunces + DM Sans, grafite / lima / verde / claro, símbolo e @webdiet.com.br. */
+(function (root) {
+'use strict';
+const VERSION = 'v1.4';
+const LOGO = 'data:image/png;base64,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';
+
+// ------------------------------------------------------------ paleta
+const INK = '#1E2423';
+const SW = {
+  grafite: { label: 'Grafite', bg: '#343839', text: '#F2EFEF', muted: 'rgba(242,239,239,.62)', accent: '#DBE826', rule: 'rgba(242,239,239,.38)', cardBg: '#3F4546', pillBg: '#DBE826', pillFg: INK, chipBg: '#DBE826', chipFg: INK, logo: '#F2EFEF', dark: true, grad: '#101314', emphasis: 'color' },
+  lima:    { label: 'Lima',    bg: '#DBE826', text: INK,       muted: 'rgba(30,36,35,.62)',   accent: INK,       rule: 'rgba(30,36,35,.38)',   cardBg: '#E6EF5C', pillBg: '#343839', pillFg: '#DBE826', chipBg: '#343839', chipFg: '#DBE826', logo: INK,       dark: false, grad: '#101314', emphasis: 'chip' },
+  verde:   { label: 'Verde',   bg: '#0F6C53', text: '#FFFFFF', muted: 'rgba(255,255,255,.66)', accent: '#F3D93E', rule: 'rgba(255,255,255,.40)', cardBg: '#17795F', pillBg: '#F3D93E', pillFg: '#0B2A22', chipBg: '#F3D93E', chipFg: '#0B2A22', logo: '#FFFFFF', dark: true, grad: '#04201A', emphasis: 'color' },
+  claro:   { label: 'Claro',   bg: '#FFEFE5', text: '#126064', muted: 'rgba(18,96,100,.66)',  accent: '#E4482B', rule: 'rgba(18,96,100,.38)',  cardBg: '#FFFFFF', pillBg: '#126064', pillFg: '#FFEFE5', chipBg: '#FE5E41', chipFg: '#FFFFFF', logo: '#126064', dark: false, grad: '#1B1F20', emphasis: 'color' },
+};
+const COVER_ACCENT = { grafite: '#DBE826', lima: '#DBE826', verde: '#F3D93E', claro: '#FF7A5C' }; // acento sobre degradê escuro
+const FS_CAP = 34; // tamanho óptico fixo da Fraunces (como no tema do Texto no Traço)
+
+// ------------------------------------------------------------ utilidades
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function mk(w, h) { const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h); return c; }
+function hex2rgb(h) { const n = parseInt(h.replace('#', ''), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
+function rgba(h, a) { const [r, g, b] = hex2rgb(h); return `rgba(${r},${g},${b},${a})`; }
+function relLum(r, g, b) { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); }
+function lumHex(h) { const [r, g, b] = hex2rgb(h); return relLum(r, g, b); }
+function ratio(l1, l2) { const a = Math.max(l1, l2), b = Math.min(l1, l2); return (a + 0.05) / (b + 0.05); }
+function rr(c, x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+
+let _logo = null;
+function loadLogo() { return _logo || (_logo = new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = LOGO; })); }
+const _tint = {};
+async function logoTinted(color, d) {
+  const key = color + d; if (_tint[key]) return _tint[key];
+  const im = await loadLogo(); if (!im) return null;
+  const c = mk(d * 2, d * 2), x = c.getContext('2d');
+  const k = Math.min(c.width / im.width, c.height / im.height), w = im.width * k, h = im.height * k;
+  x.drawImage(im, (c.width - w) / 2, (c.height - h) / 2, w, h);
+  x.globalCompositeOperation = 'source-in'; x.fillStyle = color; x.fillRect(0, 0, c.width, c.height);
+  return (_tint[key] = c);
+}
+
+async function loadFonts() {
+  const want = ['400 40px "Fraunces"', '600 40px "Fraunces"', '700 40px "Fraunces"', '400 30px "DM Sans"', '500 30px "DM Sans"', '700 30px "DM Sans"'];
+  try { await Promise.race([Promise.all(want.map((f) => document.fonts.load(f, 'AaÇçãé0123456789%+−'))), new Promise((r) => setTimeout(r, 6000))]); } catch (e) {}
+  const ok = document.fonts.check('700 40px "Fraunces"') && document.fonts.check('500 30px "DM Sans"');
+  return ok;
+}
+function loadImage(src) { return new Promise((res, rej) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => rej(new Error('imagem não carregou')); i.src = src; }); }
+
+// ------------------------------------------------------------ saliência (sujeito da foto)
+function boxBlur(src, w, h, r) {
+  if (r < 1) return src;
+  const tmp = new Float32Array(w * h), out = new Float32Array(w * h), n = 2 * r + 1;
+  for (let y = 0; y < h; y++) { let s = 0; for (let k = -r; k <= r; k++) s += src[y * w + clamp(k, 0, w - 1)]; for (let x = 0; x < w; x++) { tmp[y * w + x] = s / n; s += src[y * w + clamp(x + r + 1, 0, w - 1)] - src[y * w + clamp(x - r, 0, w - 1)]; } }
+  for (let x = 0; x < w; x++) { let s = 0; for (let k = -r; k <= r; k++) s += tmp[clamp(k, 0, h - 1) * w + x]; for (let y = 0; y < h; y++) { out[y * w + x] = s / n; s += tmp[clamp(y + r + 1, 0, h - 1) * w + x] - tmp[clamp(y - r, 0, h - 1) * w + x]; } }
+  return out;
+}
+function pct(arr, p) { const s = Array.from(arr).sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; }
+function normalize(a) { const hi = Math.max(1e-6, pct(a, 0.98)); const o = new Float32Array(a.length); for (let i = 0; i < a.length; i++) o[i] = clamp(a[i] / hi, 0, 1); return o; }
+// source: canvas/img; devolve grade gw×gh com saliência 0..1, luminância relativa e cor média
+function saliency(source, sw, sh, gw) {
+  const gh = Math.max(8, Math.round(gw * sh / sw)), c = mk(gw, gh), x = c.getContext('2d', { willReadFrequently: true });
+  x.imageSmoothingQuality = 'high'; x.drawImage(source, 0, 0, gw, gh);
+  const d = x.getImageData(0, 0, gw, gh).data, n = gw * gh;
+  const L = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n), lum = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2]; L[i] = 0.299 * r + 0.587 * g + 0.114 * b; A[i] = r - g; B[i] = b - (r + g) / 2; lum[i] = relLum(r, g, b); }
+  // cor de fundo estimada = média do anel externo
+  let m = [0, 0, 0], cnt = 0; const ring = Math.max(1, Math.round(Math.min(gw, gh) * 0.06));
+  for (let yy = 0; yy < gh; yy++) for (let xx = 0; xx < gw; xx++) if (xx < ring || yy < ring || xx >= gw - ring || yy >= gh - ring) { const i = yy * gw + xx; m[0] += L[i]; m[1] += A[i]; m[2] += B[i]; cnt++; }
+  m = m.map((v) => v / cnt);
+  const dist = new Float32Array(n); for (let i = 0; i < n; i++) dist[i] = Math.hypot(L[i] - m[0], (A[i] - m[1]) * 0.8, (B[i] - m[2]) * 0.8);
+  const rs = Math.max(1, Math.round(gw / 40)), rl = Math.max(3, Math.round(gw / 9));
+  const Ls = boxBlur(L, gw, gh, rs), Ll = boxBlur(L, gw, gh, rl), As = boxBlur(A, gw, gh, rs), Al = boxBlur(A, gw, gh, rl), Bs = boxBlur(B, gw, gh, rs), Bl = boxBlur(B, gw, gh, rl);
+  const dog = new Float32Array(n); for (let i = 0; i < n; i++) dog[i] = Math.abs(Ls[i] - Ll[i]) + 0.6 * (Math.abs(As[i] - Al[i]) + Math.abs(Bs[i] - Bl[i]));
+  const grad = new Float32Array(n);
+  for (let yy = 1; yy < gh - 1; yy++) for (let xx = 1; xx < gw - 1; xx++) { const i = yy * gw + xx; const gx = Ls[i + 1] - Ls[i - 1], gy = Ls[i + gw] - Ls[i - gw]; grad[i] = Math.hypot(gx, gy); }
+  const D = normalize(boxBlur(dist, gw, gh, rs)), G = normalize(boxBlur(dog, gw, gh, rs)), E = normalize(boxBlur(grad, gw, gh, Math.max(2, rs * 2)));
+  const s = new Float32Array(n);
+  for (let yy = 0; yy < gh; yy++) for (let xx = 0; xx < gw; xx++) { const i = yy * gw + xx; const cx = (xx / gw - 0.5) / 0.55, cy = (yy / gh - 0.5) / 0.6; const prior = 0.8 + 0.2 * Math.exp(-(cx * cx + cy * cy)); s[i] = (0.25 * D[i] + 0.45 * G[i] + 0.30 * E[i]) * prior; }
+  const S = boxBlur(normalize(s), gw, gh, 1);
+  let tot = 0, sx = 0, sy = 0; for (let yy = 0; yy < gh; yy++) for (let xx = 0; xx < gw; xx++) { const v = Math.pow(S[yy * gw + xx], 2); tot += v; sx += v * (xx + 0.5); sy += v * (yy + 0.5); }
+  return { gw, gh, S, lum, cx: sx / tot / gw, cy: sy / tot / gh };
+}
+// massa de saliência dentro de um retângulo (frações 0..1 do quadro)
+function massIn(sal, x0, y0, x1, y1) {
+  const { gw, gh, S } = sal; let s = 0, n = 0, pk = 0;
+  const ix0 = clamp(Math.floor(x0 * gw), 0, gw), ix1 = clamp(Math.ceil(x1 * gw), 0, gw), iy0 = clamp(Math.floor(y0 * gh), 0, gh), iy1 = clamp(Math.ceil(y1 * gh), 0, gh);
+  for (let y = iy0; y < iy1; y++) for (let x = ix0; x < ix1; x++) { const v = S[y * gw + x]; s += Math.pow(v, 1.6); if (v > 0.5) pk++; n++; }
+  return n ? s / n + 0.6 * pk / n : 0;
+}
+function lumStats(sal, x0, y0, x1, y1) {
+  const { gw, gh, lum } = sal; let s = 0, s2 = 0, n = 0;
+  const ix0 = clamp(Math.floor(x0 * gw), 0, gw - 1), ix1 = clamp(Math.ceil(x1 * gw), 1, gw), iy0 = clamp(Math.floor(y0 * gh), 0, gh - 1), iy1 = clamp(Math.ceil(y1 * gh), 1, gh);
+  for (let y = iy0; y < iy1; y++) for (let x = ix0; x < ix1; x++) { const v = lum[y * gw + x]; s += v; s2 += v * v; n++; }
+  const mean = s / Math.max(1, n); return { mean, std: Math.sqrt(Math.max(0, s2 / Math.max(1, n) - mean * mean)) };
+}
+
+// recorte "cover" com foco no sujeito
+function coverCrop(img, dw, dh, strategy, zoneFrac, salFull) {
+  const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+  const k = Math.max(dw / iw, dh / ih), cw = dw / k, ch = dh / k; // janela em px da foto
+  const slackX = iw - cw, slackY = ih - ch;
+  const sal = salFull || saliency(img, iw, ih, 64);
+  let best = { t: 0.5, score: Infinity };
+  const horiz = slackX > slackY;
+  const slack = horiz ? slackX : slackY;
+  if (slack < 2) return { sx: 0, sy: 0, sw: iw, sh: ih, sal };
+  for (let i = 0; i <= 16; i++) {
+    const t = i / 16;
+    const x0 = horiz ? (slackX * t) / iw : 0, y0 = horiz ? 0 : (slackY * t) / ih, x1 = x0 + cw / iw, y1 = y0 + ch / ih;
+    let score;
+    const cut = massIn(sal, 0, 0, 1, 1) * 1 - 0; // placeholder (mantém escala)
+    // saliência cortada fora da janela
+    const outside = (() => { let tot = 0, ins = 0; const { gw, gh, S } = sal; for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) { const v = Math.pow(S[y * gw + x], 1.6); tot += v; const fx = (x + 0.5) / gw, fy = (y + 0.5) / gh; if (fx >= x0 && fx <= x1 && fy >= y0 && fy <= y1) ins += v; } return tot ? 1 - ins / tot : 0; })();
+    if (strategy === 'zone') { // texto na faixa inferior (zoneFrac): sujeito longe dela
+      const zy0 = y0 + (y1 - y0) * (1 - zoneFrac); const zone = massIn(sal, x0, zy0, x1, y1);
+      score = zone * 1.0 + outside * 3.0 + Math.abs(t - 0.5) * 0.02;
+    } else { // centralizar o centro de massa do sujeito
+      const cxw = x0 + (x1 - x0) / 2, cyw = y0 + (y1 - y0) / 2; score = Math.hypot(sal.cx - cxw, sal.cy - cyw) + outside * 3.0;
+    }
+    if (score < best.score) best = { t, score };
+  }
+  const sx = horiz ? slackX * best.t : 0, sy = horiz ? 0 : slackY * best.t;
+  return { sx, sy, sw: cw, sh: ch, sal };
+}
+function drawCover(ctx, img, dx, dy, dw, dh, crop) { ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, crop.sx, crop.sy, crop.sw, crop.sh, dx, dy, dw, dh); }
+
+// ------------------------------------------------------------ tipografia
+function fontFor(kind, size, weight) {
+  if (kind === 'serif') return { fs: Math.min(size, FS_CAP), K: size / Math.min(size, FS_CAP), css: (fs) => `${weight} ${fs}px "Fraunces", Georgia, serif` };
+  return { fs: size, K: 1, css: (fs) => `${weight} ${fs}px "DM Sans", system-ui, sans-serif` };
+}
+function parseRuns(str) { // *em* e quebra manual com | ou \n
+  const words = []; let cur = null, em = false;
+  const push = () => { if (cur && cur.runs.length) words.push(cur); cur = null; };
+  for (const ch of String(str || '')) {
+    if (ch === '*') { em = !em; continue; }
+    if (ch === '|' || ch === '\n') { push(); words.push({ br: true }); continue; }
+    if (/\s/.test(ch)) { push(); continue; }
+    if (!cur) cur = { runs: [] };
+    const l = cur.runs[cur.runs.length - 1]; if (l && l.em === em) l.s += ch; else cur.runs.push({ s: ch, em });
+  }
+  push(); return words;
+}
+function measureRun(ctx, kind, size, weight, s, track) {
+  const F = fontFor(kind, size, weight); ctx.save(); ctx.font = F.css(F.fs); if ('letterSpacing' in ctx) ctx.letterSpacing = (track / F.K) + 'px';
+  const w = ctx.measureText(s).width * F.K; ctx.restore(); return w;
+}
+// o = {kind,size,weight,emWeight,lh,maxW,track,balance}
+function layoutText(ctx, str, o) {
+  const words = parseRuns(str), emW = o.emWeight || o.weight;
+  const run = (maxW) => {
+    const lines = []; let line = { items: [], w: 0 };
+    const sp = measureRun(ctx, o.kind, o.size, o.weight, ' ', o.track || 0);
+    for (const wd of words) {
+      if (wd.br) { lines.push(line); line = { items: [], w: 0 }; continue; }
+      let ww = 0; const runs = wd.runs.map((r) => { const w = measureRun(ctx, o.kind, o.size, r.em ? emW : o.weight, r.s, o.track || 0); ww += w; return { s: r.s, em: r.em, w }; });
+      if (line.items.length && line.w + sp + ww > maxW) { lines.push(line); line = { items: [], w: 0 }; }
+      const x = line.items.length ? line.w + sp : 0; line.items.push({ runs, x, w: ww, em: runs.some((r) => r.em) }); line.w = x + ww;
+    }
+    lines.push(line); while (lines.length > 1 && !lines[lines.length - 1].items.length) lines.pop();
+    return lines;
+  };
+  let lines = run(o.maxW);
+  if (o.balance && lines.length > 1) { const n = lines.length; let w = o.maxW, best = lines; for (let i = 0; i < 40; i++) { w -= o.maxW * 0.012; const t = run(w); if (t.length > n) break; best = t; if (w < o.maxW * 0.5) break; } lines = best; }
+  const lhpx = o.size * o.lh, cap = o.size * 0.72;
+  return { lines, lhpx, cap, size: o.size, height: (lines.length - 1) * lhpx + cap, width: Math.max(0, ...lines.map((l) => l.w)), o };
+}
+// desenha; (x, topY) = canto superior esquerdo (topo das maiúsculas)
+function drawLayout(ctx, L, x, topY, col) {
+  const o = L.o, emW = o.emWeight || o.weight, F = fontFor(o.kind, o.size, o.weight);
+  L.lines.forEach((ln, li) => {
+    const base = topY + L.cap + li * L.lhpx;
+    // chips (marca-texto) atrás das palavras enfatizadas
+    if (col.emphasis === 'chip') {
+      let i = 0; while (i < ln.items.length) { if (!ln.items[i].em) { i++; continue; } let j = i; while (j + 1 < ln.items.length && ln.items[j + 1].em) j++;
+        const a = ln.items[i], b = ln.items[j], pad = o.size * 0.12, cx0 = x + a.x - pad, cw = b.x + b.w - a.x + 2 * pad, cy0 = base - o.size * 0.82, ch = o.size * 1.08;
+        ctx.save(); ctx.fillStyle = col.chipBg; rr(ctx, cx0, cy0, cw, ch, o.size * 0.2); ctx.fill(); ctx.restore(); i = j + 1; }
+    }
+    for (const it of ln.items) {
+      let px = x + it.x;
+      for (const r of it.runs) {
+        const wgt = r.em ? emW : o.weight, G = fontFor(o.kind, o.size, wgt);
+        let fill = col.text; if (r.em) fill = col.emphasis === 'chip' ? col.chipFg : (col.emphasis === 'bold' ? col.text : col.accent);
+        ctx.save(); ctx.translate(px, base); ctx.scale(G.K, G.K); ctx.font = G.css(G.fs); ctx.fillStyle = fill; ctx.textBaseline = 'alphabetic';
+        if ('letterSpacing' in ctx) ctx.letterSpacing = ((o.track || 0) / G.K) + 'px';
+        // alinhamento óptico da primeira letra da linha
+        let off = 0; if (o.optical && it === ln.items[0] && r === it.runs[0]) { const m = ctx.measureText(r.s[0]); off = (m.actualBoundingBoxLeft || 0); }
+        ctx.fillText(r.s, off, 0); ctx.restore(); px += r.w;
+      }
+    }
+  });
+}
+function textBlock(ctx, str, o, x, topY, col) { const L = layoutText(ctx, str, o); drawLayout(ctx, L, x, topY, col); return L; }
+
+function pill(ctx, label, x, y, col, size) { // y = topo da pílula; retorna {w,h}
+  size = size || 21; const track = size * 0.07; const txt = String(label || '').toUpperCase();
+  const w = measureRun(ctx, 'sans', size, 700, txt, track) + size * 2.4, h = size * 2.4;
+  ctx.save(); ctx.fillStyle = col.pillBg; rr(ctx, x, y, w, h, h / 2); ctx.fill();
+  ctx.fillStyle = col.pillFg; ctx.font = `700 ${size}px "DM Sans", system-ui, sans-serif`; ctx.textBaseline = 'middle'; if ('letterSpacing' in ctx) ctx.letterSpacing = track + 'px';
+  ctx.fillText(txt, x + size * 1.2, y + h / 2 + size * 0.04); ctx.restore(); return { w, h };
+}
+function microCaps(ctx, txt, x, y, col, size, align, color) {
+  size = size || 17; ctx.save(); ctx.fillStyle = color || col.muted; ctx.font = `500 ${size}px "DM Sans", system-ui, sans-serif`; ctx.textBaseline = 'middle'; ctx.textAlign = align || 'left';
+  const tr = size * 0.3; if ('letterSpacing' in ctx) ctx.letterSpacing = tr + 'px';
+  let xx = x; if (align === 'right' && 'letterSpacing' in ctx) xx = x + tr; // compensa o espaçamento final
+  ctx.fillText(String(txt).toUpperCase(), xx, y); ctx.restore();
+}
+async function lockup(ctx, x, y, col, W, handle, onPhoto) { // símbolo + @handle, y = centro
+  const d = Math.round(W * 0.05), t = await logoTinted(col.logo, d);
+  if (t) ctx.drawImage(t, x, y - d / 2, d, d);
+  ctx.save(); ctx.fillStyle = col.logo; ctx.globalAlpha = 0.96; ctx.font = `500 ${Math.round(W * 0.0225)}px "DM Sans", system-ui, sans-serif`; ctx.textBaseline = 'middle';
+  if (onPhoto) { ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 8; }
+  ctx.fillText(handle, x + d + W * 0.014, y + 1); ctx.restore();
+  return d;
+}
+function footerRule(ctx, W, H, M, col, label, idx, total) {
+  const y = H - Math.round(H * 0.066);
+  ctx.save(); ctx.strokeStyle = col.rule; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(M, y); ctx.lineTo(W - M, y); ctx.stroke();
+  if (idx < total) { ctx.beginPath(); ctx.moveTo(W - M - 12, y - 8); ctx.lineTo(W - M, y); ctx.lineTo(W - M - 12, y + 8); ctx.stroke(); }
+  ctx.restore();
+  microCaps(ctx, label, W - M, y + 34, col, 16, 'right');
+}
+
+// ------------------------------------------------------------ elementos de dados
+function bars(ctx, items, x, y, w, col, W) { // barras horizontais; retorna altura usada
+  const max = Math.max(...items.map((i) => Math.abs(i.valor))), barH = Math.round(W * 0.04), gap = Math.round(W * 0.05), lab = Math.round(W * 0.031);
+  let yy = y;
+  items.forEach((it) => {
+    ctx.save(); ctx.font = `500 ${lab}px "DM Sans", system-ui, sans-serif`; ctx.fillStyle = it.destaque ? col.text : col.muted; ctx.textBaseline = 'alphabetic'; ctx.fillText(it.rotulo, x, yy + lab * 0.8);
+    ctx.textAlign = 'right'; ctx.font = `700 ${lab}px "DM Sans", system-ui, sans-serif`; ctx.fillStyle = it.destaque ? col.accentSafe || col.accent : col.text; ctx.fillText(it.texto || String(it.valor), x + w, yy + lab * 0.8); ctx.restore();
+    yy += lab * 1.35; const bw = Math.max(barH, w * Math.abs(it.valor) / max);
+    ctx.save(); ctx.fillStyle = col.dark ? 'rgba(255,255,255,.10)' : 'rgba(0,0,0,.08)'; rr(ctx, x, yy, w, barH, barH / 2); ctx.fill();
+    ctx.fillStyle = it.destaque ? (col.accentSafe || col.accent) : (col.dark ? 'rgba(242,239,239,.55)' : 'rgba(30,36,35,.45)'); rr(ctx, x, yy, bw, barH, barH / 2); ctx.fill(); ctx.restore();
+    yy += barH + gap;
+  });
+  return yy - y - gap;
+}
+
+function tabela(ctx, tb, x, y, w, col, W) { // {cols:[a,b], linhas:[[rotulo,a,b],...]} ; retorna altura
+  const lab = Math.round(W * 0.03), rowH = Math.round(W * 0.115), c1 = x + w * 0.60, c2 = x + w; let yy = y;
+  const acc = ratio(lumHex(col.accent), lumHex(col.bg)) >= 3 ? col.accent : col.text;
+  ctx.save(); ctx.textBaseline = 'alphabetic';
+  if (tb.cols) { ctx.font = `500 ${Math.round(lab * 0.6)}px "DM Sans", sans-serif`; ctx.fillStyle = col.muted; ctx.textAlign = 'right'; if ('letterSpacing' in ctx) ctx.letterSpacing = '1.5px'; ctx.fillText(String(tb.cols[0]).toUpperCase(), c1, yy + lab * 0.6); ctx.fillText(String(tb.cols[1]).toUpperCase(), c2, yy + lab * 0.6); if ('letterSpacing' in ctx) ctx.letterSpacing = '0px'; yy += lab * 1.2; }
+  (tb.linhas || []).forEach((r) => {
+    ctx.strokeStyle = col.rule; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x, yy); ctx.lineTo(x + w, yy); ctx.stroke();
+    ctx.textAlign = 'left'; ctx.fillStyle = col.dark ? 'rgba(242,239,239,.9)' : col.text; ctx.font = `500 ${lab}px "DM Sans", sans-serif`; ctx.fillText(r[0], x, yy + rowH * 0.62);
+    ctx.textAlign = 'right'; ctx.font = `500 ${lab}px "DM Sans", sans-serif`; ctx.fillStyle = col.muted; ctx.fillText(r[1], c1, yy + rowH * 0.62);
+    ctx.font = `700 ${lab}px "DM Sans", sans-serif`; ctx.fillStyle = acc; ctx.fillText(r[2], c2, yy + rowH * 0.62); yy += rowH;
+  });
+  ctx.strokeStyle = col.rule; ctx.beginPath(); ctx.moveTo(x, yy); ctx.lineTo(x + w, yy); ctx.stroke(); ctx.restore();
+  return yy - y;
+}
+
+// ------------------------------------------------------------ renderização
+const DIM = { post: [1080, 1350], story: [1080, 1920] };
+function colorsFor(sw) { const c = Object.assign({}, SW[sw] || SW.grafite); c.accentSafe = c.accent; return c; }
+
+// escolhe cor segura para a palavra-chave sobre um fundo de luminância bgLum
+function safeEmphasis(col, bgLum) {
+  const r = ratio(lumHex(col.accent), bgLum);
+  if (col.emphasis === 'chip') return Object.assign({}, col);
+  if (r >= 3.0) return Object.assign({}, col);
+  const out = Object.assign({}, col); // acento falha: marca-texto lima/cor com texto escuro (ou negrito)
+  out.emphasis = 'chip'; out.chipBg = '#DBE826'; out.chipFg = INK; return out;
+}
+
+async function renderSlide(spec, photo, slide, idx, total) {
+  const fmt = spec.formato || 'post', [W, H] = DIM[fmt] || DIM.post, S = H / 1350;
+  const sw = spec.swatch || 'grafite', col0 = colorsFor(sw), handle = spec.handle || '@webdiet.com.br';
+  const M = Math.round(W * 0.068);
+  const c = mk(W, H), ctx = c.getContext('2d'); const info = { tipo: slide.tipo || 'capa', idx };
+  const tipo = slide.tipo || 'capa';
+  const layout = spec.layout || 'sobre';
+  if (tipo === 'capa') {
+    if (photo && layout !== 'tipografico') return renderCover(ctx, W, H, S, M, spec, photo, slide, col0, idx, total, info, c);
+    return renderTypoCover(ctx, W, H, S, M, spec, photo, slide, col0, idx, total, info, c);
+  }
+  const colI = spec.miolo && spec.miolo !== 'igual' && SW[spec.miolo] ? colorsFor(spec.miolo) : col0; // miolo: papel diferente da capa (ex.: capa grafite + miolo claro)
+  return renderInterior(ctx, W, H, S, M, spec, photo, slide, colI, idx, total, info, c);
+}
+
+function paper(ctx, W, H, col) { ctx.fillStyle = col.bg; ctx.fillRect(0, 0, W, H); }
+
+// ---- capa com foto: "sobre" (degradê + pílula, estilo manchete), "cartao", "faixa"
+async function renderCover(ctx, W, H, S, M, spec, photo, slide, col0, idx, total, info, c) {
+  const layout = spec.layout || 'sobre', modo = spec.textoModo || 'auto', handle = spec.handle || '@webdiet.com.br';
+  const tag = slide.tag, head = slide.headline || '', sub = slide.sub, footer = slide.rodape;
+  const dy = (spec.ajusteY || 0) * H / 100;
+  if (layout === 'faixa') return renderFaixa(ctx, W, H, S, M, spec, photo, slide, col0, idx, total, info, c);
+  // foto + recorte
+  const strat = layout === 'cartao' ? 'centroid' : 'zone';
+  const crop = coverCrop(photo, W, H, strat, 0.42);
+  drawCover(ctx, photo, 0, 0, W, H, crop);
+  const sal = saliency(c, W, H, 54); info.salCentroid = [+sal.cx.toFixed(2), +sal.cy.toFixed(2)];
+  const headSize = Math.round(W * (layout === 'cartao' ? 0.062 : 0.078));
+  if (layout === 'cartao') {
+    const col = Object.assign({}, col0), pad = Math.round(W * 0.055), maxCardW = W * 0.78;
+    const hOpt = { kind: 'serif', size: headSize, weight: 400, emWeight: 700, lh: 1.04, track: -headSize * 0.02, maxW: maxCardW - 2 * pad, balance: true, optical: true };
+    const Lh = layoutText(ctx, head, hOpt);
+    const subOpt = { kind: 'sans', size: Math.round(W * 0.027), weight: 400, lh: 1.32, track: 0, maxW: maxCardW - 2 * pad };
+    const Ls = sub ? layoutText(ctx, sub, subOpt) : null;
+    const pillH = tag ? Math.round(21 * 2.4) : 0, gap1 = tag ? Math.round(W * 0.03) : 0, gap2 = sub ? Math.round(W * 0.036) : 0;
+    const contentH = pillH + gap1 + Lh.height + (Ls ? gap2 + Ls.height : 0);
+    const cw = Math.min(maxCardW, Math.max(Lh.width, Ls ? Ls.width : 0, tag ? measureRun(ctx, 'sans', 21, 700, tag.toUpperCase(), 1.5) + 50 : 0, W * 0.5) + 2 * pad), ch = contentH + 2 * pad;
+    // busca a posição com menos sujeito sob o cartão
+    const xs = [M, (W - cw) / 2, W - M - cw], cands = [];
+    for (const x of xs) for (let y = H * 0.115; y <= H - M * 1.2 - ch; y += H * 0.015) {
+      const mass = massIn(sal, x / W, y / H, (x + cw) / W, (y + ch) / H), pref = Math.abs((y + ch) - H * 0.93) / H * 0.8, side = x === M ? 0.012 : (x === W - M - cw ? 0.006 : 0.03);
+      cands.push({ x, y, score: mass * 1.0 + pref * 0.22 + side });
+    }
+    cands.sort((a, b) => a.score - b.score); const best = cands[0];
+    const bx = best.x, by = clamp(best.y + dy, H * 0.12, H - M * 1.2 - ch);
+    info.placement = { card: [Math.round(bx), Math.round(by), Math.round(cw), Math.round(ch)], mass: +best.score.toFixed(3) };
+    // véu leve no pé para dar chão ao cartão
+    const g = ctx.createLinearGradient(0, H * 0.55, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.14)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.28)'; ctx.shadowBlur = 40; ctx.shadowOffsetY = 12; ctx.fillStyle = rgba(col.bg, 0.97); rr(ctx, bx, by, cw, ch, W * 0.034); ctx.fill(); ctx.restore();
+    let yy = by + pad; if (tag) { pill(ctx, tag, bx + pad, yy, col); yy += pillH + gap1; }
+    drawLayout(ctx, Lh, bx + pad, yy, safeEmphasis(col, lumHex(col.bg))); yy += Lh.height;
+    if (Ls) { yy += gap2; drawLayout(ctx, Ls, bx + pad, yy, { text: col.muted.replace('.62', '.82'), emphasis: 'bold', accent: col.text }); }
+    // marca sobre a foto: cor conforme luminância do canto superior
+    const st = lumStats(sal, 0, 0, 0.5, 0.12), lcol = st.mean > 0.55 ? Object.assign({}, col, { logo: INK }) : Object.assign({}, col, { logo: '#FFFFFF' });
+    await lockup(ctx, M, Math.round(H * 0.06), lcol, W, handle, st.mean <= 0.55);
+    info.cor = { texto: col.text, acento: col.accent, modo: 'cartao-' + sw0(spec) };
+    creditArt(ctx, W, H, spec);
+    return { canvas: c, info };
+  }
+  // ---- "sobre": manchete com degradê
+  const accent = COVER_ACCENT[sw0(spec)] || '#DBE826';
+  const colDark = Object.assign({}, col0, { text: '#F7F5F2', muted: 'rgba(247,245,242,.88)', accent, emphasis: 'color', pillBg: accent === '#DBE826' || accent === '#F3D93E' ? accent : '#FFFFFF', pillFg: INK, logo: '#FFFFFF', rule: 'rgba(255,255,255,.4)' });
+  const colInk = Object.assign({}, col0, { text: INK, muted: 'rgba(30,36,35,.70)', accent: INK, emphasis: 'chip', chipBg: '#DBE826', chipFg: INK, pillBg: '#1E2423', pillFg: '#DBE826', logo: INK, rule: 'rgba(30,36,35,.4)' });
+  const hOpt = { kind: 'serif', size: headSize, weight: 600, emWeight: 700, lh: 1.02, track: -headSize * 0.022, maxW: W - 2 * M - (sub ? 0 : 40) - W * 0.06, balance: true, optical: true };
+  const Lh = layoutText(ctx, head, hOpt);
+  const subOpt = { kind: 'sans', size: Math.round(W * 0.03), weight: 400, lh: 1.32, track: 0, maxW: W - 2 * M - W * 0.1 };
+  const Ls = sub ? layoutText(ctx, sub, subOpt) : null;
+  const pillH = tag ? Math.round(21 * 2.4) : 0, g1 = tag ? Math.round(H * 0.026) : 0, g2 = Ls ? Math.round(H * 0.03) : 0;
+  const footY = H - Math.round(H * 0.056), gFoot = Math.round(H * 0.045);
+  const stackH = pillH + g1 + Lh.height + (Ls ? g2 + Ls.height : 0);
+  // posição: base (padrão) ou topo se o sujeito estiver embaixo
+  const bottomTop = footY - gFoot - stackH, tagW = tag ? measureRun(ctx, 'sans', 21, 700, tag.toUpperCase(), 1.5) + 50 : 0;
+  const textW = Math.max(Lh.width, Ls ? Ls.width : 0, tagW) + W * 0.03, x1f = Math.min(1, (M + textW) / W);
+  const zoneB = [0, (bottomTop - H * 0.03) / H, x1f, (bottomTop + stackH + H * 0.02) / H], topStartAuto = Math.round(H * 0.125), zoneT = [0, (topStartAuto - H * 0.02) / H, x1f, (topStartAuto + stackH + H * 0.02) / H];
+  const mB = massIn(sal, ...zoneB), mT = massIn(sal, ...zoneT);
+  let pos = 'base'; if (mB > mT * 1.6 + 0.08) pos = 'topo';
+  if (spec.posicao === 'topo' || spec.posicao === 'base') pos = spec.posicao;
+  const topStart = pos === 'base' ? bottomTop + dy : topStartAuto + dy;
+  const zone = pos === 'base' ? zoneB : zoneT; const st = lumStats(sal, ...zone);
+  let mode = modo; if (mode === 'auto') mode = (st.mean > 0.62 && st.std < 0.16) ? 'escuro' : 'claro';
+  const col = mode === 'escuro' ? colInk : colDark;
+  if (mode === 'claro') { // degradê ancorado no bloco de texto: forte sob o texto, some ~28% da altura depois
+    const gc = col0.grad, stackEnd = topStart + stackH;
+    let g;
+    if (pos === 'base') { const y0 = Math.max(0, topStart - H * 0.30); g = ctx.createLinearGradient(0, y0, 0, H); const q = clamp((topStart - H * 0.03 - y0) / (H - y0), 0.05, 0.9); [[0, 0], [q * 0.5, 0.32], [q, 0.80], [1, 0.95]].forEach(([p, a]) => g.addColorStop(p, rgba(gc, a))); }
+    else { const y1 = Math.min(H, stackEnd + H * 0.30); g = ctx.createLinearGradient(0, y1, 0, 0); const q = clamp((y1 - (stackEnd + H * 0.03)) / y1, 0.05, 0.9); [[0, 0], [q * 0.5, 0.32], [q, 0.80], [1, 0.95]].forEach(([p, a]) => g.addColorStop(p, rgba(gc, a))); }
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  } else { const g = ctx.createLinearGradient(0, H * 0.5, 0, pos === 'base' ? H : 0); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(255,255,255,.16)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
+  let yy = topStart; if (tag) { pill(ctx, tag, M, yy, col); yy += pillH + g1; }
+  const emCol = mode === 'escuro' ? col : safeEmphasis(col, 0.02);
+  drawLayout(ctx, Lh, M, yy, emCol); yy += Lh.height;
+  if (Ls) { yy += g2; drawLayout(ctx, Ls, M, yy, { text: col.muted, emphasis: 'bold', accent: col.text }); }
+  const stT = lumStats(sal, 0, 0, 0.55, 0.12), lcol = (pos === 'topo' && mode === 'claro') || stT.mean <= 0.5 ? Object.assign({}, col, { logo: '#FFFFFF' }) : Object.assign({}, col, { logo: INK });
+  await lockup(ctx, M, Math.round(H * 0.06), lcol, W, handle, lcol.logo === '#FFFFFF');
+  const foot = footer || (total > 1 ? 'Arraste para o lado' : 'Saiba mais na legenda');
+  let footLight; if (pos === 'base' && mode === 'claro') footLight = true; else { const fs = lumStats(sal, 0, (footY - H * 0.02) / H, 0.5, (footY + H * 0.02) / H); footLight = fs.mean < 0.5; }
+  microCaps(ctx, foot + '  →', M, footY, col, 17, 'left', footLight ? 'rgba(255,255,255,.72)' : 'rgba(30,36,35,.66)');
+  info.placement = { posicao: pos, massaBase: +mB.toFixed(3), massaTopo: +mT.toFixed(3), lumZona: +st.mean.toFixed(2), desvio: +st.std.toFixed(2) };
+  info.cor = { modo: mode, texto: col.text, acento: mode === 'escuro' ? 'chip lima' : col.accent, razaoAcento: mode === 'escuro' ? null : +ratio(lumHex(col.accent), 0.02).toFixed(1) };
+  creditArt(ctx, W, H, spec);
+  return { canvas: c, info };
+}
+function sw0(spec) { return spec.swatch || 'grafite'; }
+function creditArt(ctx, W, H, spec) {
+  if (!spec.creditoNaArte || !spec.credito) return;
+  ctx.save(); ctx.font = `400 ${Math.round(W * 0.0135)}px "DM Sans", sans-serif`; ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 4; ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic'; ctx.fillText(spec.credito, W - W * 0.03, H - H * 0.016); ctx.restore();
+}
+function counter(ctx, W, H, M, col, idx, total) {
+  const t = String(idx + 1).padStart(2, '0') + ' / ' + String(total).padStart(2, '0');
+  ctx.save(); ctx.fillStyle = col.logo; ctx.globalAlpha = 0.8; ctx.font = `500 ${Math.round(W * 0.02)}px "DM Sans", sans-serif`; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; if ('letterSpacing' in ctx) ctx.letterSpacing = '1.5px'; ctx.fillText(t, W - M, Math.round(H * 0.06) + 1); ctx.restore();
+}
+
+// ---- capa em "faixa": papel + título + cartão de foto
+async function renderFaixa(ctx, W, H, S, M, spec, photo, slide, col0, idx, total, info, c) {
+  const col = Object.assign({}, col0), handle = spec.handle || '@webdiet.com.br';
+  paper(ctx, W, H, col);
+  await lockup(ctx, M, Math.round(H * 0.06), col, W, handle, false); if (total > 1) counter(ctx, W, H, M, col, idx, total);
+  let yy = Math.round(H * 0.125);
+  if (slide.tag) { const p = pill(ctx, slide.tag, M, yy, col); yy += p.h + Math.round(H * 0.026); }
+  const size = Math.round(W * 0.08);
+  const Lh = layoutText(ctx, slide.headline || '', { kind: 'serif', size, weight: 400, emWeight: 700, lh: 1.0, track: -size * 0.022, maxW: W - 2 * M, balance: true, optical: true });
+  drawLayout(ctx, Lh, M, yy, safeEmphasis(col, lumHex(col.bg))); yy += Lh.height + Math.round(H * 0.026);
+  let Ls = null; if (slide.sub) { Ls = layoutText(ctx, slide.sub, { kind: 'sans', size: Math.round(W * 0.03), weight: 400, lh: 1.32, track: 0, maxW: W - 2 * M }); drawLayout(ctx, Ls, M, yy, { text: col.muted, emphasis: 'bold', accent: col.text }); yy += Ls.height + Math.round(H * 0.03); }
+  const footY = H - Math.round(H * 0.066), bottom = footY - Math.round(H * 0.055);
+  const ch = Math.max(240, bottom - yy), cw = W - 2 * M;
+  const crop = coverCrop(photo, cw, ch, 'centroid', 0); const sal = crop.sal;
+  ctx.save(); rr(ctx, M, yy, cw, ch, W * 0.03); ctx.clip(); drawCover(ctx, photo, M, yy, cw, ch, crop); ctx.restore();
+  footerRule(ctx, W, H, M, col, slide.rodape || (total > 1 ? 'Arraste para o lado' : 'Saiba mais na legenda'), idx + 1, total);
+  info.placement = { card: [M, yy, cw, ch] }; info.cor = { texto: col.text, acento: col.accent };
+  return { canvas: c, info };
+}
+
+// ---- capa sem foto (tipográfica)
+async function renderTypoCover(ctx, W, H, S, M, spec, photo, slide, col0, idx, total, info, c) {
+  const col = Object.assign({}, col0), handle = spec.handle || '@webdiet.com.br';
+  paper(ctx, W, H, col);
+  await lockup(ctx, M, Math.round(H * 0.06), col, W, handle, false); if (total > 1) counter(ctx, W, H, M, col, idx, total);
+  let yy = Math.round(H * (spec.formato === 'story' ? 0.2 : 0.2));
+  if (slide.tag) { const p = pill(ctx, slide.tag, M, yy, col); yy += p.h + Math.round(H * 0.035); }
+  const size = Math.round(W * 0.105);
+  const Lh = layoutText(ctx, slide.headline || '', { kind: 'serif', size, weight: 400, emWeight: 700, lh: 1.0, track: -size * 0.024, maxW: W - 2 * M, balance: true, optical: true });
+  drawLayout(ctx, Lh, M, yy, safeEmphasis(col, lumHex(col.bg))); yy += Lh.height + Math.round(H * 0.035);
+  if (slide.sub) { const Ls = layoutText(ctx, slide.sub, { kind: 'sans', size: Math.round(W * 0.032), weight: 400, lh: 1.32, track: 0, maxW: W - 2 * M - W * 0.06 }); drawLayout(ctx, Ls, M, yy, { text: col.muted, emphasis: 'bold', accent: col.text }); }
+  footerRule(ctx, W, H, M, col, slide.rodape || (total > 1 ? 'Arraste para o lado' : 'Saiba mais na legenda'), idx + 1, total);
+  info.cor = { texto: col.text, acento: col.accent };
+  return { canvas: c, info };
+}
+
+// ---- miolo: texto | dado | lista | fonte
+async function renderInterior(ctx, W, H, S, M, spec, photo, slide, col0, idx, total, info, c) {
+  const col = Object.assign({}, col0), handle = spec.handle || '@webdiet.com.br', tipo = slide.tipo;
+  paper(ctx, W, H, col);
+  await lockup(ctx, M, Math.round(H * 0.06), col, W, handle, false); counter(ctx, W, H, M, col, idx, total);
+  const footY = H - Math.round(H * 0.066), bottomLimit = footY - Math.round(H * 0.05);
+  let yy = Math.round(H * 0.125); const emc = safeEmphasis(col, lumHex(col.bg));
+  const T = (str, size, o) => layoutText(ctx, str, Object.assign({ kind: 'serif', size, weight: 700, emWeight: 700, lh: 0.98, track: -size * 0.024, maxW: W - 2 * M, balance: true, optical: true }, o || {}));
+  const bodyOpt = { kind: 'sans', size: Math.round(W * 0.0335), weight: 400, lh: 1.36, track: 0, maxW: W - 2 * M };
+  const bodyCol = { text: col.dark ? 'rgba(242,239,239,.88)' : col.text, emphasis: 'bold', accent: col.text };
+  const para = (txt, y) => { // vários parágrafos separados por linha em branco
+    let h = 0; String(txt || '').split(/\n\s*\n/).forEach((p, i) => { if (!p.trim()) return; const L = layoutText(ctx, p.replace(/\n/g, ' '), bodyOpt); if (y !== null) drawLayout(ctx, L, M, y + h, bodyCol); h += L.height + (i >= 0 ? Math.round(bodyOpt.size * 0.95) : 0); }); return Math.max(0, h - Math.round(bodyOpt.size * 0.95)); };
+  const label = slide.rodape || (idx + 1 < total ? 'Arraste para o lado' : 'Salve para consultar');
+  if (tipo === 'dado') {
+    if (slide.tag) { const p = pill(ctx, slide.tag, M, yy, col); yy += p.h + Math.round(H * 0.03); }
+    const numSize = Math.round(W * (String(slide.numero || '').length > 6 ? 0.2 : 0.3));
+    const N = layoutText(ctx, slide.numero || '', { kind: 'serif', size: numSize, weight: 700, emWeight: 700, lh: 1, track: -numSize * 0.03, maxW: W - 2 * M, optical: true });
+    const numCol = Object.assign({}, emc, { text: emc.emphasis === 'chip' ? col.text : col.accent });
+    if (col.emphasis === 'chip' || ratio(lumHex(col.accent), lumHex(col.bg)) < 3) numCol.text = col.text; // número nunca em cor ilegível
+    drawLayout(ctx, N, M, yy, { text: numCol.text, emphasis: 'bold', accent: numCol.text }); yy += N.height + Math.round(H * 0.026);
+    if (slide.rotulo) { const R = T(slide.rotulo, Math.round(W * 0.056), { weight: 400, emWeight: 700, lh: 1.04 }); drawLayout(ctx, R, M, yy, emc); yy += R.height + Math.round(H * 0.03); }
+    if (slide.barras) { const bc = Object.assign({}, col, { accentSafe: ratio(lumHex(col.accent), lumHex(col.bg)) >= 3 ? col.accent : col.text }); yy += Math.round(H * 0.012); yy += bars(ctx, slide.barras, M, yy, W - 2 * M, bc, W) + Math.round(H * 0.035); }
+    if (slide.tabela) yy += tabela(ctx, slide.tabela, M, yy, W - 2 * M, col, W) + Math.round(H * 0.035);
+    if (slide.corpo) { const h = para(slide.corpo, null); if (yy + h <= bottomLimit) para(slide.corpo, yy); else info.aviso = 'corpo não coube no slide'; }
+  } else if (tipo === 'lista') {
+    if (slide.tag) { const p = pill(ctx, slide.tag, M, yy, col); yy += p.h + Math.round(H * 0.03); }
+    const Tl = T(slide.titulo || '', Math.round(W * 0.09), { weight: 600, emWeight: 700 }); drawLayout(ctx, Tl, M, yy, emc); yy += Tl.height + Math.round(H * 0.04);
+    const items = slide.itens || [], n = items.length; const avail = bottomLimit - yy; const rowH = Math.min(Math.round(H * 0.17), avail / Math.max(1, n));
+    items.forEach((it, i) => {
+      const y0 = yy + i * rowH; ctx.save(); ctx.strokeStyle = col.rule; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(M, y0); ctx.lineTo(W - M, y0); ctx.stroke(); ctx.restore();
+      const nsz = Math.round(W * 0.06); const NL = layoutText(ctx, String(i + 1).padStart(2, '0'), { kind: 'serif', size: nsz, weight: 700, lh: 1, track: -1, maxW: 200 });
+      drawLayout(ctx, NL, M, y0 + rowH * 0.2, { text: ratio(lumHex(col.accent), lumHex(col.bg)) >= 3 ? col.accent : col.text, emphasis: 'bold', accent: col.text });
+      const L = layoutText(ctx, it, Object.assign({}, bodyOpt, { size: Math.round(W * 0.0335), maxW: W - 2 * M - W * 0.16, lh: 1.3 })); drawLayout(ctx, L, M + W * 0.16, y0 + rowH * 0.2 + 2, bodyCol);
+    });
+  } else if (tipo === 'fonte') {
+    if (slide.tag) { const p = pill(ctx, slide.tag, M, yy, col); yy += p.h + Math.round(H * 0.03); }
+    const Tl = T(slide.titulo || 'Fonte e limites', Math.round(W * 0.09), { weight: 600, emWeight: 700 }); drawLayout(ctx, Tl, M, yy, emc); yy += Tl.height + Math.round(H * 0.04);
+    const small = Object.assign({}, bodyOpt, { size: Math.round(W * 0.0305), lh: 1.38 });
+    if (slide.citacao) { microCaps(ctx, 'Referência', M, yy + 8, col, 15, 'left'); yy += 30; const L = layoutText(ctx, slide.citacao, small); drawLayout(ctx, L, M, yy, bodyCol); yy += L.height + Math.round(H * 0.03); }
+    if (slide.limites && slide.limites.length) { microCaps(ctx, 'Limitações', M, yy + 8, col, 15, 'left'); yy += 34; slide.limites.forEach((t) => { const L = layoutText(ctx, '·  ' + t, Object.assign({}, small, { maxW: W - 2 * M })); drawLayout(ctx, L, M, yy, bodyCol); yy += L.height + Math.round(H * 0.012); }); yy += Math.round(H * 0.012); }
+    if (slide.corpo) { const L = layoutText(ctx, slide.corpo, small); if (yy + L.height < bottomLimit) { drawLayout(ctx, L, M, yy, { text: col.muted, emphasis: 'bold', accent: col.text }); yy += L.height; } }
+    if (slide.cta) { const y = bottomLimit - 52 - (spec.credito ? 40 : 0); pill(ctx, slide.cta, M, y, col, 21); }
+    if (spec.credito) microCaps(ctx, spec.credito, M, bottomLimit + 14, col, 13, 'left');
+  } else { // texto
+    if (slide.tag) { const p = pill(ctx, slide.tag, M, yy, col); yy += p.h + Math.round(H * 0.03); }
+    const Tl = T(slide.titulo || '', Math.round(W * 0.092), { weight: 600, emWeight: 700 }); drawLayout(ctx, Tl, M, yy, emc); yy += Tl.height + Math.round(H * 0.045);
+    const h = para(slide.corpo, null); para(slide.corpo, yy); yy += h + Math.round(H * 0.035);
+    if (slide.foto !== false && photo) { const ch = bottomLimit - yy; if (ch >= 250) { const cw = W - 2 * M, crop = coverCrop(photo, cw, ch, 'centroid', 0); ctx.save(); rr(ctx, M, yy, cw, ch, W * 0.03); ctx.clip(); drawCover(ctx, photo, M, yy, cw, ch, crop); ctx.restore(); info.placement = { card: [M, Math.round(yy), cw, Math.round(ch)] }; } else info.aviso = 'sem espaço para a foto'; }
+  }
+  footerRule(ctx, W, H, M, col, label, idx + 1, total);
+  info.cor = { texto: col.text, acento: col.accent, emphasis: emc.emphasis };
+  return { canvas: c, info };
+}
+
+// ------------------------------------------------------------ API
+async function renderAll(spec, photo) {
+  await loadFonts();
+  const slides = [Object.assign({ tipo: 'capa' }, spec.capa || {})].concat((spec.slides || []).map((s) => Object.assign({}, s)));
+  const out = [];
+  for (let i = 0; i < slides.length; i++) { out.push(await renderSlide(spec, photo, slides[i], i, slides.length)); }
+  return out;
+}
+const WD = { VERSION, SW, DIM, renderAll, renderSlide, saliency, loadFonts, loadImage, massIn, coverCrop };
+root.WD = WD;
+})(typeof window !== 'undefined' ? window : globalThis);
