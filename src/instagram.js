@@ -1,0 +1,203 @@
+// Conexão Instagram da VivioMed (v1.7): OAuth via Worker.
+// O site é estático e não pode guardar segredo de app: o backend é o Worker.
+// - GET /instagram/connect → redirect 302 para o diálogo OAuth do Facebook, com
+//   um state aleatório guardado brevemente em KV (anti-CSRF, TTL ~10 min).
+// - GET /instagram/callback → troca o code por token curto e longo, acha a conta
+//   de negócio do Instagram pela Page e guarda o token longo no KV.
+// - GET /instagram/status → JSON {connected, username, ig_user_id} lendo o KV.
+// Segredos (META_APP_ID / META_APP_SECRET) vivem só no ambiente do Worker
+// (META_APP_SECRET é secret do wrangler, nunca vai para o repo). Nenhuma
+// resposta expõe valores de token. Erros em pt-BR.
+// handleInstagram devolve null para paths fora de /instagram/* (o Worker segue
+// para as rotas normais, sem mudar o comportamento do MCP).
+export const IG_KEY = 'instagram:viviomed';
+export const IG_STATE_PREFIX = 'instagram:state:';
+export const IG_STATE_TTL = 10 * 60; // 10 min
+export const IG_SCOPES = 'instagram_basic,instagram_content_publish,pages_read_engagement,pages_show_list';
+const GRAPH = 'https://graph.facebook.com/v21.0';
+
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const page = (title, body) => new Response(
+  '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(title) + '</title>' +
+  '<style>body{font-family:system-ui,sans-serif;max-width:560px;margin:48px auto;padding:0 20px;color:#222;line-height:1.5}h1{font-size:22px}a{color:#0b5fff}</style></head>' +
+  '<body><h1>' + esc(title) + '</h1>' + body + '</body></html>',
+  { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+const errPage = (title, body, status = 400) => { const r = page(title, body); return new Response(r.body, { status, headers: r.headers }); };
+const corsJson = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } });
+
+export function connectUrl({ appId, redirectUri, state }) {
+  return GRAPH + '/dialog/oauth?' + new URLSearchParams({
+    client_id: appId, redirect_uri: redirectUri, scope: IG_SCOPES, response_type: 'code', state,
+  }).toString();
+}
+
+async function graphJson(fetchImpl, path, params) {
+  const r = await fetchImpl(GRAPH + path + '?' + new URLSearchParams(params).toString());
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!r.ok) { const err = new Error('graph HTTP ' + r.status); err.body = j; throw err; }
+  return j || {};
+}
+
+async function graphPost(fetchImpl, path, params) {
+  const r = await fetchImpl(GRAPH + path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params).toString() });
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!r.ok) { const err = new Error('graph HTTP ' + r.status); err.body = j; throw err; }
+  return j || {};
+}
+
+export async function handleInstagram(request, env, fetchImpl = fetch) {
+  const url = new URL(request.url);
+  if (!url.pathname.startsWith('/instagram')) return null;
+  const kv = env.IG_TOKENS || null;
+  const origin = url.origin;
+  const redirectUri = origin + '/instagram/callback';
+
+  if (url.pathname === '/instagram/connect' && request.method === 'GET') {
+    if (!env.META_APP_ID) {
+      return page('Instagram da VivioMed — falta configurar',
+        '<p>Para ligar o Instagram, primeiro é preciso criar o Meta App e configurar o App ID no servidor.</p>' +
+        '<p>Quem cuida do servidor: preencha <code>META_APP_ID</code> no Worker (variável no wrangler.toml) e o segredo com <code>wrangler secret put META_APP_SECRET</code>.</p>');
+    }
+    if (!kv) {
+      return errPage('Instagram da VivioMed — servidor incompleto',
+        '<p>O servidor ainda não tem o armazenamento (KV) da conexão do Instagram. Fale com quem cuida do servidor.</p>', 500);
+    }
+    const state = crypto.randomUUID();
+    await kv.put(IG_STATE_PREFIX + state, '1', { expirationTtl: IG_STATE_TTL });
+    return new Response(null, { status: 302, headers: { Location: connectUrl({ appId: env.META_APP_ID, redirectUri, state }) } });
+  }
+
+  if (url.pathname === '/instagram/callback' && request.method === 'GET') {
+    const code = url.searchParams.get('code'), state = url.searchParams.get('state');
+    const fbError = url.searchParams.get('error');
+    if (fbError) {
+      return errPage('Instagram da VivioMed — conexão cancelada',
+        '<p>A conexão foi cancelada ou recusada no Facebook. Volte ao app e toque em <b>Conectar Instagram</b> de novo para tentar outra vez.</p>');
+    }
+    if (!code || !state || !kv || (await kv.get(IG_STATE_PREFIX + state)) === null) {
+      return errPage('Instagram da VivioMed — link inválido',
+        '<p>Este link de retorno não é válido ou já expirou. Volte ao app e toque em <b>Conectar Instagram</b> de novo para começar outra vez.</p>');
+    }
+    try { await kv.delete(IG_STATE_PREFIX + state); } catch (e) {}
+    try {
+      // code → token curto → token longo (~60 dias)
+      const short = await graphJson(fetchImpl, '/oauth/access_token', { client_id: env.META_APP_ID, redirect_uri: redirectUri, client_secret: env.META_APP_SECRET, code });
+      if (!short.access_token) throw new Error('sem access_token curto');
+      const long = await graphJson(fetchImpl, '/oauth/access_token', { grant_type: 'fb_exchange_token', client_id: env.META_APP_ID, client_secret: env.META_APP_SECRET, fb_exchange_token: short.access_token });
+      if (!long.access_token) throw new Error('sem access_token longo');
+      const longToken = long.access_token;
+      // Pages do usuário → conta de negócio do Instagram de cada Page
+      const accounts = await graphJson(fetchImpl, '/me/accounts', { fields: 'id,name,access_token', access_token: longToken });
+      for (const pg of (accounts.data || [])) {
+        const detail = await graphJson(fetchImpl, '/' + pg.id, { fields: 'instagram_business_account', access_token: pg.access_token || longToken });
+        const igId = detail && detail.instagram_business_account && detail.instagram_business_account.id;
+        if (!igId) continue;
+        const ig = await graphJson(fetchImpl, '/' + igId, { fields: 'username', access_token: pg.access_token || longToken });
+        const rec = { ig_user_id: igId, username: ig.username || '', page_id: pg.id, token: longToken, obtained_at: Date.now() };
+        await kv.put(IG_KEY, JSON.stringify(rec));
+        return page('Instagram da VivioMed conectado ✓',
+          '<p>O Instagram da VivioMed foi conectado como <b>@' + esc(rec.username) + '</b>.</p>' +
+          '<p>Já pode fechar esta aba e voltar ao app: os posts VivioMed poderão ser publicados automaticamente nessa conta.</p>');
+      }
+      return errPage('Instagram da VivioMed — nenhuma conta encontrada',
+        '<p>Não achei nenhuma conta de negócio do Instagram ligada a uma Página do Facebook dessa conta.</p>' +
+        '<p>Antes de conectar: no Meta Business Suite, ligue a conta de negócio do Instagram da VivioMed a uma Página do Facebook. Depois volte ao app e toque em <b>Conectar Instagram</b> de novo.</p>', 200);
+    } catch (e) {
+      return errPage('Instagram da VivioMed — não consegui conectar',
+        '<p>Não foi possível concluir a conexão com o Instagram agora. Pode ser a senha do app, a rede ou o link expirado. Volte ao app e toque em <b>Conectar Instagram</b> de novo.</p>' +
+        '<p>Se o erro continuar, fale com quem cuida do servidor.</p>', 502);
+    }
+  }
+
+  if (url.pathname === '/instagram/status' && request.method === 'GET') {
+    const raw = kv ? await kv.get(IG_KEY) : null;
+    if (!raw) return corsJson({ connected: false });
+    try {
+      const rec = JSON.parse(raw);
+      if (!rec || !rec.ig_user_id) return corsJson({ connected: false });
+      return corsJson({ connected: true, username: rec.username || '', ig_user_id: rec.ig_user_id });
+    } catch (e) { return corsJson({ connected: false }); }
+  }
+
+  if (url.pathname === '/instagram/feed' && request.method === 'GET') {
+    // Aba Instagram do app: perfil + últimos posts, lidos do Graph API com o
+    // token guardado. Sem token, connected:false (o app mostra só o botão).
+    // /instagram/status continua só no KV (leve, sem chamar o Graph).
+    const raw = kv ? await kv.get(IG_KEY) : null;
+    let rec = null; try { rec = raw && JSON.parse(raw); } catch (e) {}
+    if (!rec || !rec.token || !rec.ig_user_id) return corsJson({ connected: false });
+    try {
+      const ig = rec.ig_user_id, token = rec.token;
+      const p = await graphJson(fetchImpl, '/' + ig, { fields: 'username,name,biography,profile_picture_url,followers_count,media_count', access_token: token });
+      const m = await graphJson(fetchImpl, '/' + ig + '/media', { fields: 'id,media_type,caption,thumbnail_url,media_url,permalink,timestamp', limit: '12', access_token: token });
+      return corsJson({
+        connected: true,
+        profile: { username: p.username || '', name: p.name || '', biography: p.biography || '', profile_picture_url: p.profile_picture_url || '',
+          followers_count: typeof p.followers_count === 'number' ? p.followers_count : null,
+          media_count: typeof p.media_count === 'number' ? p.media_count : null },
+        media: (m.data || []).map((x) => ({ id: x.id, media_type: x.media_type || '', caption: x.caption || '', thumbnail_url: x.thumbnail_url || '', media_url: x.media_url || '', permalink: x.permalink || '', timestamp: x.timestamp || '' })),
+      });
+    } catch (e) {
+      return corsJson({ error: 'Não consegui carregar o Instagram agora. Tente de novo em instantes.' }, 502);
+    }
+  }
+
+  if (url.pathname === '/instagram/publish' && request.method === 'POST') {
+    // Publicar (só com o toque do Victor no app, depois de revisar): imagens em
+    // multipart (campo "images", até 10) + legenda (campo "caption"). O Graph API
+    // exige image_url pública: as imagens vão para o R2 e são servidas em
+    // /instagram/media/<id>. Imagem única → IMAGE; várias → CAROUSEL com filhos.
+    const raw = kv ? await kv.get(IG_KEY) : null;
+    let rec = null; try { rec = raw && JSON.parse(raw); } catch (e) {}
+    if (!rec || !rec.token || !rec.ig_user_id) return corsJson({ error: 'Instagram não conectado. Conecte a conta da VivioMed na tela Conectar Instagram antes de publicar.' }, 400);
+    if (!env.IG_MEDIA) return corsJson({ error: 'O servidor ainda não está configurado para guardar as imagens da publicação. Fale com quem cuida do servidor.' }, 500);
+    let fd; try { fd = await request.formData(); } catch (e) { return corsJson({ error: 'Não consegui ler as imagens do post. Tente de novo.' }, 400); }
+    const caption = String(fd.get('caption') || '');
+    const files = fd.getAll('images').filter((f) => f && typeof f.arrayBuffer === 'function' && f.size > 0);
+    if (!files.length) return corsJson({ error: 'Nenhuma imagem para publicar. Gere o post primeiro.' }, 400);
+    if (files.length > 10) return corsJson({ error: 'O Instagram aceita no máximo 10 imagens por carrossel.' }, 400);
+    try {
+      const urls = [];
+      for (const f of files) {
+        const id = crypto.randomUUID();
+        await env.IG_MEDIA.put(id, await f.arrayBuffer(), { httpMetadata: { contentType: f.type || 'image/png' } });
+        urls.push(origin + '/instagram/media/' + id);
+      }
+      const token = rec.token, ig = rec.ig_user_id;
+      let creationId;
+      if (urls.length === 1) {
+        const c = await graphPost(fetchImpl, '/' + ig + '/media', { image_url: urls[0], caption, media_type: 'IMAGE', access_token: token });
+        if (!c.id) throw new Error('sem container');
+        creationId = c.id;
+      } else {
+        const children = [];
+        for (const u of urls) {
+          const c = await graphPost(fetchImpl, '/' + ig + '/media', { image_url: u, media_type: 'IMAGE', is_carousel_item: 'true', access_token: token });
+          if (!c.id) throw new Error('sem container filho');
+          children.push(c.id);
+        }
+        const c = await graphPost(fetchImpl, '/' + ig + '/media', { media_type: 'CAROUSEL', children: children.join(','), caption, access_token: token });
+        if (!c.id) throw new Error('sem container carrossel');
+        creationId = c.id;
+      }
+      const pub = await graphPost(fetchImpl, '/' + ig + '/media_publish', { creation_id: creationId, access_token: token });
+      if (!pub.id) throw new Error('sem media_id');
+      let postUrl = null;
+      try { const m = await graphJson(fetchImpl, '/' + pub.id, { fields: 'permalink', access_token: token }); postUrl = m.permalink || null; } catch (e) {}
+      return corsJson({ post_url: postUrl, media_id: pub.id });
+    } catch (e) {
+      return corsJson({ error: 'Não foi possível publicar no Instagram agora. Confira a conexão e tente de novo.' }, 502);
+    }
+  }
+
+  const mm = url.pathname.match(/^\/instagram\/media\/([A-Za-z0-9_-]+)$/);
+  if (mm && request.method === 'GET') { // imagem guardada para o publish (URL pública que o Graph API lê)
+    if (!env.IG_MEDIA) return corsJson({ error: 'mídia não encontrada' }, 404);
+    const obj = await env.IG_MEDIA.get(mm[1]);
+    if (!obj) return corsJson({ error: 'mídia não encontrada' }, 404);
+    const buf = obj.arrayBuffer ? await obj.arrayBuffer() : obj.body;
+    return new Response(buf, { headers: { 'Content-Type': (obj.httpMetadata && obj.httpMetadata.contentType) || 'image/png', 'Cache-Control': 'public, max-age=31536000, immutable', 'Access-Control-Allow-Origin': '*' } });
+  }
+
+  return corsJson({ error: 'rota do Instagram não encontrada' }, 404);
+}

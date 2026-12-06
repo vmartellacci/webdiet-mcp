@@ -6,6 +6,9 @@ compatibility_flags = ["nodejs_compat"]
 
 [vars]
 APP_URL = "https://vmartellacci.github.io/texto-no-traco/"
+# Instagram da VivioMed (OAuth via Worker): preencha com o App ID do Meta App
+# (developers.facebook.com). O App Secret NUNCA vai aqui: npx wrangler secret put META_APP_SECRET
+META_APP_ID = ""
 # Chave de acesso (obrigatória no deploy dos testadores): npx wrangler secret put MCP_KEY
 # Limite por IP: RATE_PER_MIN (padrão 120 chamadas/min)
 
@@ -13,3 +16,16 @@ APP_URL = "https://vmartellacci.github.io/texto-no-traco/"
 [[kv_namespaces]]
 binding = "SPECS"
 id = "86daa009e7054272a3ddda00237c5d0f"
+
+# Conexão Instagram da VivioMed: guarda o token longo e os states anti-CSRF
+# (criado com: npx wrangler kv namespace create IG_TOKENS)
+[[kv_namespaces]]
+binding = "IG_TOKENS"
+id = "REPLACE_WITH_CREATED_NAMESPACE_ID"
+
+# Publicação no Instagram: as imagens do post vão para este bucket e são
+# servidas em /instagram/media/<id> (o Graph API exige image_url pública).
+# Criar antes do deploy: npx wrangler r2 bucket create ig-media
+[[r2_buckets]]
+binding = "IG_MEDIA"
+bucket_name = "ig-media"

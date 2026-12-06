@@ -5,6 +5,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker-provider.js';
 import { createServer, VERSION } from '../src/server.js';
 import { kvStore } from '../src/hosting.js';
+import { handleInstagram } from '../src/instagram.js';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -35,6 +36,8 @@ export default {
       const j = env.SPECS ? await env.SPECS.get(m[1]) : null;
       return j ? withCors(new Response(j, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=31536000, immutable' } })) : json({ error: 'spec não encontrado' }, 404);
     }
+    // Conexão Instagram da VivioMed (OAuth via Worker; não toca no MCP)
+    if (url.pathname.startsWith('/instagram')) { const r = await handleInstagram(request, env); if (r) return r; }
     // /mcp (com Authorization: Bearer <chave>) ou /mcp/<chave> (para clientes que só aceitam URL: ChatGPT, Grok)
     const pm = url.pathname.match(/^\/mcp(?:\/([A-Za-z0-9_-]{16,128}))?\/?$/);
     if (!pm) return json({ error: 'use /mcp' }, 404);
