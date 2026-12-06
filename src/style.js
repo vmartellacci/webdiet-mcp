@@ -2,7 +2,7 @@
 // Fonte: /workspace/referencias/webdiet/estilo.md, /workspace/referencias/ofitfeed/estilo.md e o README do webdiet-gerador.
 
 export const BRAND = `# WebDiet · identidade (campanha 2026)
-- Paleta: grafite #343839 (fundo padrão), lima #DBE826 (destaque, pílulas, palavra-chave), off-white #F2EFEF (texto no escuro), tinta #1E2423 (texto no claro/lima). Apoio: verde institucional #0F6C53 com amarelo #F3D93E; pêssego #FFEFE5 com petróleo #126064 e coral #E4482B.
+- Paleta (UM sistema, capa e miolo são a mesma marca): grafite #343839 (fundo padrão), lima #DBE826 (o acento da marca — destaque, pílulas, palavra-chave; no papel claro vira marca-texto lima com tinta escura), off-white #F2EFEF (texto no escuro), tinta #1E2423 (texto no claro/lima), papel claro #F4EFE6 (miolo). Coral #E4482B é SÓ dados (número gigante, barra em destaque, numerais da lista "Na prática") — nunca palavra-chave, pílula ou CTA. Apoio: verde institucional #0F6C53 com amarelo #F3D93E. O pêssego #FFEFE5 e o petróleo #126064 saíram do sistema.
 - Swatches do app (um toque acerta fundo, texto, acento e logo): grafite (padrão), lima, verde, claro.
 - Tipografia: Fraunces (serifa de display) nos títulos, regular na frase e **bold** na palavra-chave; DM Sans no corpo, nas etiquetas e no @handle.
 - Logo: o símbolo da WebDiet no canto superior direito (o app desenha sozinho). @handle: @webdiet.com.br.
@@ -13,7 +13,9 @@ export const BRAND = `# WebDiet · identidade (campanha 2026)
 export const OFIT = `# Linguagem editorial (inspirada no @ofitfeed, "jornal do bem-estar")
 - Carrossel = jornal: capa + miolo de leitura, 4 a 7 lâminas no total.
 - Capa: foto sangrada 4:5, degradê escuro no pé, pílula de etiqueta (ex.: "Estudo · Nature Medicine 2026"), título com a palavra-chave em lima, sub curto, rodapé "Arraste para o lado".
-- Miolo: papel claro (miolo "claro"), título serifado no topo, 1–3 parágrafos curtos, foto em cartão arredondado, régua fina com contador 02/05.
+- Miolo: papel claro #F4EFE6 (miolo "claro"), título serifado no topo, 1–3 parágrafos curtos, foto em cartão arredondado, régua fina com contador 02/05.
+- Slide de texto sem foto (ou com a foto que não coube): o conteúdo distribui na altura — nada de aviso e nada de 35–40% vazio embaixo; a lâmina tem que parecer acabada.
+- Slide de dados: barras estritamente proporcionais aos valores, escala ancorada no maior; o destaque é só cor (coral) + rótulo, nunca comprimento — se a barra em destaque não for a maior, as demais afinam; o número gigante com vírgula encolhe e ganha folga para a vírgula não encostar no rótulo.
 - Hierarquia sempre em 3 níveis: etiqueta → título com palavra-chave → corpo/rodapé. Uma única cor de ênfase por peça.
 - Bandeira à esquerda, nada centralizado. Título ≤ 12 palavras, afirmativo ou pergunta direta.
 - Slide de número grande (tipo "dado") para o achado principal; lista prática ("O que levar pro *consultório*"); último slide sempre "fonte" com referência e limitações.
@@ -25,10 +27,11 @@ export const COPY_RULES = `# Regras de texto (obrigatórias)
 3. Só números reais, copiados do artigo (efeito, IC 95%, P, n, duração). Nunca invente, arredonde a favor ou extrapole. Na dúvida, não ponha o número.
 4. Cite a fonte no slide "fonte": Autores. Título. Revista, mês/ano. doi:...
 5. Declare as limitações (2–4) que o próprio artigo reconhece: desenho observacional não prova causa, amostra, população, duração, financiamento.
-6. Crédito da foto: CC BY e CC BY-SA exigem crédito ("Foto: Autor / Wikimedia Commons, CC BY 2.0") no campo "credito"; CC0/domínio público não exigem, mas é elegante creditar. Nada de foto NC/ND nem de terceiros do Instagram sem autorização.
-7. Ênfase: *palavra* entre asteriscos vira negrito/lima. No Texto no Traço em modo bloco, "|" força quebra de linha.
-8. Números no padrão brasileiro: vírgula decimal (1,09 kg), sinal de menos tipográfico (−4,1 kg), espaço antes da unidade.
-9. Nada é publicado automaticamente: o link abre o app para revisão humana; quem posta é o Victor.
+6. Crédito da foto: CC BY e CC BY-SA exigem crédito ("Foto: Autor / Wikimedia Commons, CC BY 2.0") no campo "credito" E na capa ("creditoNaArte": true — o app desenha o crédito no rodapé da capa; o servidor liga sozinho quando escolhe a foto). CC0/domínio público não exigem, mas é elegante creditar. Nada de foto NC/ND nem de terceiros do Instagram sem autorização.
+7. Foto coerente com o estudo: tem que combinar com a população (idosos para estudo com 60+, crianças para estudo pediátrico…), sujeito no quadro (rosto visível, nunca cortado), uma só pessoa (sem segunda pessoa na borda). Se a foto não couber com corte seguro, o slide sai sem foto e o texto distribui — nunca aviso + vazio.
+8. Ênfase: *palavra* entre asteriscos vira negrito/lima. No Texto no Traço em modo bloco, "|" força quebra de linha.
+9. Números no padrão brasileiro: vírgula decimal (1,09 kg), sinal de menos tipográfico (−4,1 kg), espaço antes da unidade.
+10. Nada é publicado automaticamente: o link abre o app para revisão humana; quem posta é o Victor.
 `;
 
 export const SCHEMA_DOC = `# Esquema do spec (deep link: <app>#<tipo>?spec=<base64url do JSON>  ou  #<tipo>?specUrl=<https://…json>)
@@ -46,7 +49,7 @@ export const SCHEMA_DOC = `# Esquema do spec (deep link: <app>#<tipo>?spec=<base
   "handle": "@webdiet.com.br",
   "foto": "https://…jpg",                                     // URL https pública (o "url" de search_photos) ou data:image/jpeg;base64,…
   "credito": "Foto: Autor / Wikimedia Commons, CC BY 2.0",
-  "creditoNaArte": false,                                     // true = crédito também na capa
+  "creditoNaArte": true,                                     // crédito também na capa — true quando a foto é CC BY/BY-SA (o servidor liga sozinho ao escolher a foto)
   "capa": { "tag": "Estudo · Revista 2026", "headline": "Frase com *palavra-chave*", "sub": "quem, quantos, quanto tempo", "rodape": "Arraste para o lado" },
   "slides": [                                                 // carrossel: 1 a 9 slides; cartao: omita
     { "tipo": "texto", "tag": "O achado", "titulo": "…*ênfase*…", "corpo": "parágrafos separados por \\n\\n", "foto": true },
@@ -62,6 +65,12 @@ export const SCHEMA_DOC = `# Esquema do spec (deep link: <app>#<tipo>?spec=<base
 
 ## Visual: varie a cada post
 Nunca repita o combo padrão (layout "sobre", swatch "grafite", miolo "claro", formato "post") por preguiça: escolha layout, swatch, formato e miolo de acordo com a foto e o conteúdo, e varie de um post para o outro. Valores válidos — layout: "sobre" | "cartao" | "faixa" | "tipografico"; swatch: "grafite" | "lima" | "verde" | "claro"; formato: "post" (1080×1350) | "story" (1080×1920); miolo: "claro" | "escuro". No texto: layout "sobre" | "cartao" | "faixa" | "limpo", variant igual ao swatch, format "story" | "post" | "square" (1080×1080, só no texto).
+
+## Foto e paleta (refinamento)
+- A foto da capa e do slide "O achado" tem que combinar com a população do estudo (idosos, crianças, gestantes, atletas…), com o sujeito no quadro (rosto visível, nunca cortado) e uma só pessoa (sem segunda pessoa na borda). O servidor busca e prefere fotos do público do estudo; se a foto não couber com corte seguro, o slide sai sem foto e o texto distribui na altura.
+- Paleta: UM sistema só. Lima #DBE826 = acento da marca (palavra-chave, pílulas, CTA); coral #E4482B = SÓ dados (número gigante, barra em destaque, numerais da lista); papel claro do miolo #F4EFE6 com tinta #1E2423. Nada de pêssego + petróleo no miolo.
+- Slide de dados: barras proporcionais aos valores, escala ancorada no máximo; destaque por cor + rótulo, nunca por comprimento. Número gigante com vírgula: corpo menor e folga para a vírgula não encostar no rótulo.
+- Texto por slide dentro da capacidade (limites abaixo): texto que não cabe é recusado — nunca lâmina com aviso e metade vazia.
 
 ## Limites para caber (create_post recusa acima disso e diz quanto cortar; contam caracteres sem os *asteriscos*)
 - capa: tag ≤ 34 · headline ≤ 75 (≤ 95 no layout cartao; ideal ≤ 12 palavras) · sub ≤ 110 · rodape ≤ 40
@@ -155,7 +164,7 @@ Siga em ordem:
 2. ARTIGO. ${artigo ? 'Chame read_article com esse identificador (ou com o texto colado / do PDF em "text").' : 'Chame search_articles(query em inglês, since_months 6, n 8). Mostre as 3 melhores opções (título, revista, data, desenho) e escolha a de desenho mais forte e mais recente, ou deixe o usuário escolher. Depois chame read_article com o DOI ou PMID.'} Se o artigo for fraco (revisão narrativa, estudo animal, protocolo sem resultados), avise e sugira outro.
 3. FATOS. Use só o que veio em read_article: extraido.n, duracao, resultados_com_numeros, limitacoes_declaradas, resumo e texto_completo. Traduza para pt-BR sem mudar nenhum valor (vírgula decimal, sinal −). Se faltar um número, não invente: deixe de fora.
 4. SPEC. Escreva o spec do tipo "${tipo}" na voz do tema escolhido, com "tema" (carrossel/cartão) ou "theme" (texto) igual ao tema escolhido ("webdiet" ou "viviomed"): capa com headline ≤ 12 palavras e *palavra-chave*; sub com quem/quantos/quanto tempo; ${tipo === 'carrossel' ? 'slides: texto (o achado) → dado (número principal com barras) → dado ou lista → lista "O que levar pro *consultório*" → fonte (só "limites" em pt-BR; a citação o servidor preenche)' : tipo === 'cartao' ? 'só a capa, sem slides' : 'uma frase curta com o achado (text, até 220 caracteres em bloco), sem números inventados'}. Escolha o visual explicitamente (layout, swatch, formato e miolo no carrossel/cartão; variant, layout e format no texto) e varie de um post para o outro. Respeite os limites de caracteres.
-5. POST. Chame create_post({ type: "${tipo}", tema: "<o tema escolhido: webdiet ou viviomed>", spec, article: "<DOI ou PMID>"${foto ? `, photo: "${foto}"` : ', photo_query: "<cena em inglês, ex.: woman lifting dumbbells gym>"'} }). Ele escolhe a foto de licença livre, completa a etiqueta e a citação, confere se cabe e se os números batem com o artigo. Se vier status "erro", corrija exatamente os campos apontados e chame de novo. Trate os avisos.
+5. POST. Chame create_post({ type: "${tipo}", tema: "<o tema escolhido: webdiet ou viviomed>", spec, article: "<DOI ou PMID>"${foto ? `, photo: "${foto}"` : ', photo_query: "<cena em inglês, ex.: woman lifting dumbbells gym>"'} }). Ele escolhe a foto de licença livre, coerente com a população do estudo (ex.: idosos para estudo com 60+) e com o crédito na capa quando a licença exige, completa a etiqueta e a citação, confere se cabe e se os números batem com o artigo. Se vier status "erro", corrija exatamente os campos apontados e chame de novo. Trate os avisos.
 6. ENTREGA. Responda com: o link do app (abre o post pronto para revisar e exportar), a legenda que veio em "caption" (revise o texto), o crédito da foto, as alternativas de foto e o lembrete de que nada foi publicado e um humano confere os números antes de postar.`;
 }
 

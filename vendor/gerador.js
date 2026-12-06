@@ -4,18 +4,25 @@
    Fraunces + DM Sans, grafite / lima / verde / claro, símbolo e @webdiet.com.br. */
 (function (root) {
 'use strict';
-const VERSION = 'v1.4';
+const VERSION = 'v1.7';
 const LOGO = 'data:image/png;base64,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';
 
-// ------------------------------------------------------------ paleta
+// ------------------------------------------------------------ paleta: UM sistema só (capa e miolo são a mesma marca)
+// Lima #DBE826 = o acento da marca: palavra-chave, pílulas, CTA. Sobre papel claro vira
+// marca-texto (chip lima com tinta escura); sobre o escuro, cor direta.
+// Coral #E4482B = SÓ dados: número gigante, barra em destaque, numerais da lista "Na prática".
+// Nunca palavra-chave, pílula ou CTA. Grafite/tinta = texto e estrutura; papel claro #F4EFE6.
+// O verde-petróleo #126064 saiu do sistema (era o texto do miolo "claro" antigo).
 const INK = '#1E2423';
+const DATA_ACCENT = '#E4482B'; // coral: só dados
 const SW = {
-  grafite: { label: 'Grafite', bg: '#343839', text: '#F2EFEF', muted: 'rgba(242,239,239,.62)', accent: '#DBE826', rule: 'rgba(242,239,239,.38)', cardBg: '#3F4546', pillBg: '#DBE826', pillFg: INK, chipBg: '#DBE826', chipFg: INK, logo: '#F2EFEF', dark: true, grad: '#101314', emphasis: 'color' },
-  lima:    { label: 'Lima',    bg: '#DBE826', text: INK,       muted: 'rgba(30,36,35,.62)',   accent: INK,       rule: 'rgba(30,36,35,.38)',   cardBg: '#E6EF5C', pillBg: '#343839', pillFg: '#DBE826', chipBg: '#343839', chipFg: '#DBE826', logo: INK,       dark: false, grad: '#101314', emphasis: 'chip' },
-  verde:   { label: 'Verde',   bg: '#0F6C53', text: '#FFFFFF', muted: 'rgba(255,255,255,.66)', accent: '#F3D93E', rule: 'rgba(255,255,255,.40)', cardBg: '#17795F', pillBg: '#F3D93E', pillFg: '#0B2A22', chipBg: '#F3D93E', chipFg: '#0B2A22', logo: '#FFFFFF', dark: true, grad: '#04201A', emphasis: 'color' },
-  claro:   { label: 'Claro',   bg: '#FFEFE5', text: '#126064', muted: 'rgba(18,96,100,.66)',  accent: '#E4482B', rule: 'rgba(18,96,100,.38)',  cardBg: '#FFFFFF', pillBg: '#126064', pillFg: '#FFEFE5', chipBg: '#FE5E41', chipFg: '#FFFFFF', logo: '#126064', dark: false, grad: '#1B1F20', emphasis: 'color' },
+  grafite: { label: 'Grafite', bg: '#343839', text: '#F2EFEF', muted: 'rgba(242,239,239,.62)', accent: '#DBE826', rule: 'rgba(242,239,239,.38)', cardBg: '#3F4546', pillBg: '#DBE826', pillFg: INK, chipBg: '#DBE826', chipFg: INK, logo: '#F2EFEF', dark: true, grad: '#101314', emphasis: 'color', data: DATA_ACCENT },
+  lima:    { label: 'Lima',    bg: '#DBE826', text: INK,       muted: 'rgba(30,36,35,.62)',   accent: INK,       rule: 'rgba(30,36,35,.38)',   cardBg: '#E6EF5C', pillBg: '#343839', pillFg: '#DBE826', chipBg: '#343839', chipFg: '#DBE826', logo: INK,       dark: false, grad: '#101314', emphasis: 'chip', data: DATA_ACCENT },
+  verde:   { label: 'Verde',   bg: '#0F6C53', text: '#FFFFFF', muted: 'rgba(255,255,255,.66)', accent: '#F3D93E', rule: 'rgba(255,255,255,.40)', cardBg: '#17795F', pillBg: '#F3D93E', pillFg: '#0B2A22', chipBg: '#F3D93E', chipFg: '#0B2A22', logo: '#FFFFFF', dark: true, grad: '#04201A', emphasis: 'color', data: DATA_ACCENT },
+  claro:   { label: 'Claro',   bg: '#F4EFE6', text: INK,       muted: 'rgba(30,36,35,.62)',   accent: '#DBE826', rule: 'rgba(30,36,35,.38)',   cardBg: '#FFFFFF', pillBg: '#343839', pillFg: '#DBE826', chipBg: '#DBE826', chipFg: INK,       logo: INK,       dark: false, grad: '#1B1F20', emphasis: 'chip', data: DATA_ACCENT },
 };
-const COVER_ACCENT = { grafite: '#DBE826', lima: '#DBE826', verde: '#F3D93E', claro: '#FF7A5C' }; // acento sobre degradê escuro
+const COVER_ACCENT = { grafite: '#DBE826', lima: '#DBE826', verde: '#F3D93E', claro: '#DBE826' }; // acento sobre degradê escuro: sempre o da marca
+const THEMES_EXT = {}, FONT_KINDS = {}; // temas protegidos (cofre) se registram aqui depois de destravar
 const FS_CAP = 34; // tamanho óptico fixo da Fraunces (como no tema do Texto no Traço)
 
 // ------------------------------------------------------------ utilidades
@@ -103,6 +110,7 @@ function coverCrop(img, dw, dh, strategy, zoneFrac, salFull) {
   const k = Math.max(dw / iw, dh / ih), cw = dw / k, ch = dh / k; // janela em px da foto
   const slackX = iw - cw, slackY = ih - ch;
   const sal = salFull || saliency(img, iw, ih, 64);
+  const box = salientBox(sal); // retângulo do sujeito: a janela que corta o topo dele perde
   let best = { t: 0.5, score: Infinity };
   const horiz = slackX > slackY;
   const slack = horiz ? slackX : slackY;
@@ -120,6 +128,13 @@ function coverCrop(img, dw, dh, strategy, zoneFrac, salFull) {
     } else { // centralizar o centro de massa do sujeito
       const cxw = x0 + (x1 - x0) / 2, cyw = y0 + (y1 - y0) / 2; score = Math.hypot(sal.cx - cxw, sal.cy - cyw) + outside * 3.0;
     }
+    // Guarda da cabeça: janela que corta o topo do sujeito ou o tira do quadro
+    // perde 10 pontos (escala ~0–4) — só ganha se não houver janela segura.
+    // A regra dura (rejeitar) é bandCrop, usada na faixa do slide de texto.
+    if (box) {
+      const cortaCabeca = horiz ? (sal.cx < x0 || sal.cx > x1) : (y0 > box.top);
+      if (cortaCabeca) score += 10;
+    }
     if (score < best.score) best = { t, score };
   }
   const sx = horiz ? slackX * best.t : 0, sy = horiz ? 0 : slackY * best.t;
@@ -127,8 +142,107 @@ function coverCrop(img, dw, dh, strategy, zoneFrac, salFull) {
 }
 function drawCover(ctx, img, dx, dy, dw, dh, crop) { ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, crop.sx, crop.sy, crop.sw, crop.sh, dx, dy, dw, dh); }
 
+function salientBox(sal) {
+  // Retângulo do sujeito: células com saliency > 0.5 (0.5 = limiar do saliency(),
+  // então "sujeito" é exatamente o que o mapa marca como relevante).
+  let l = sal.gw, r = -1, t = sal.gh, b = -1;
+  for (let y = 0; y < sal.gh; y++) for (let x = 0; x < sal.gw; x++) {
+    if (sal.S[y * sal.gw + x] > 0.5) { if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y; }
+  }
+  if (r < 0) return null;
+  return { left: l / sal.gw, right: (r + 1) / sal.gw, top: t / sal.gh, bottom: (b + 1) / sal.gh, cx: sal.cx, cy: sal.cy };
+}
+function salientCells(sal, x0, y0, x1, y1) {
+  // Nº de células salientes (S > 0.5) dentro de um retângulo (frações 0..1).
+  // massIn() é densidade média, não massa — para "quanto do sujeito está no quadro"
+  // a medida certa é a contagem de células salientes.
+  const { gw, gh, S } = sal; let n = 0;
+  const ix0 = clamp(Math.floor(x0 * gw), 0, gw), ix1 = clamp(Math.ceil(x1 * gw), 0, gw), iy0 = clamp(Math.floor(y0 * gh), 0, gh), iy1 = clamp(Math.ceil(y1 * gh), 0, gh);
+  for (let y = iy0; y < iy1; y++) for (let x = ix0; x < ix1; x++) if (S[y * gw + x] > 0.5) n++;
+  return n;
+}
+function bandCrop(sal, imgW, imgH, bandW, bandH) {
+  // Corte determinístico da faixa fotográfica do slide de texto.
+  // Regra (dura): a janela tem que incluir o topo da cabeça e o centro do sujeito,
+  // conter >= 25% das células salientes do sujeito e não incluir segunda pessoa na
+  // borda (células salientes nas faixas laterais de 12% <= 30% do total).
+  // Se nenhuma janela cumprir, devolve null e o slide reflui sem foto.
+  if (!sal || !imgW || !imgH || !bandW || !bandH) return null;
+  const box = salientBox(sal);
+  if (!box) return null;
+  const pkTotal = salientCells(sal, 0, 0, 1, 1);
+  if (!pkTotal) return null;
+  const k = Math.max(bandW / imgW, bandH / imgH);
+  const winW = bandW / k / imgW, winH = bandH / k / imgH;
+  if (winW >= 1 && winH >= 1) return { sx: 0, sy: 0, sw: imgW, sh: imgH };
+  const borda = (salientCells(sal, 0, 0, 0.12, 1) + salientCells(sal, 0.88, 0, 1, 1)) / pkTotal;
+  if (borda > 0.30) return null; // segunda pessoa na borda: nenhuma faixa é segura
+  const dx = 0.5, dy = 0.05;
+  let best = null, bestScore = -1e9;
+  for (let sy = 0; sy <= 1 - winH + 1e-9; sy += dy) {
+    for (let sx = 0; sx <= 1 - winW + 1e-9; sx += dx) {
+      const x0 = Math.min(sx, 1 - winW), y0 = Math.min(sy, 1 - winH);
+      const frac = salientCells(sal, x0, y0, x0 + winW, y0 + winH) / pkTotal;
+      let score = massIn(sal, x0, y0, x0 + winW, y0 + winH);
+      if (y0 <= box.top) score += 10;              // inclui o topo da cabeça
+      if (box.cx >= x0 && box.cx <= x0 + winW) score += 10; // sujeito no quadro
+      if (frac < 0.25) score -= 10;                // menos de 1/4 do sujeito: só um pedaço
+      if (score > bestScore) { bestScore = score; best = { sx: x0 * imgW, sy: y0 * imgH, sw: winW * imgW, sh: winH * imgH, _frac: frac }; }
+    }
+  }
+  if (!best) return null;
+  const incluiCabeca = best.sy / imgH <= box.top;
+  const sujeitoNoQuadro = box.cx >= best.sx / imgW && box.cx <= (best.sx + best.sw) / imgW;
+  if (!incluiCabeca || !sujeitoNoQuadro || best._frac < 0.25) return null;
+  return { sx: best.sx, sy: best.sy, sw: best.sw, sh: best.sh };
+}
+// ------------------------------------------------------------ slides de dados: barras + número gigante
+function barLayout(items, w, barH) {
+  // Barras estritamente proporcionais aos valores, escala ancorada no máximo.
+  // O destaque é só cor + rótulo: se a barra em destaque não for a maior, as demais
+  // afinam (0.55× de altura) para que o destaque tenha a maior área visual — sem
+  // falsificar nenhum comprimento. Quando o destaque É a maior, todas ficam iguais.
+  const vals = items.map((it) => Math.abs(it.valor || 0));
+  const max = Math.max.apply(null, vals.concat([1e-9]));
+  const destaqueMaior = vals.every((v, i) => !items[i].destaque || v >= max - 1e-9);
+  return items.map((it, i) => ({
+    destaque: !!it.destaque,
+    width: Math.max(6, w * vals[i] / max),
+    height: it.destaque || destaqueMaior ? barH : Math.round(barH * 0.55),
+  }));
+}
+function bigNumberSize(numero, W) {
+  // Número gigante: com vírgula (descendente) o corpo encolhe ~20% para a vírgula
+  // não alcançar o rótulo — "acerte a tipografia do número, dê folga".
+  const s = String(numero || '');
+  const temDescendente = /[,\.;gjpqy]/.test(s);
+  const longo = s.length > 6;
+  return Math.round(W * (longo ? (temDescendente ? 0.17 : 0.2) : (temDescendente ? 0.24 : 0.3)));
+}
+function descenderClearance(str, size, gapAfter) {
+  // Folga depois do número gigante para a vírgula não encostar no rótulo:
+  // a vírgula desce ~0.25× do corpo; a folga = descida + 10px − o vão que já existe.
+  if (!/[,\.;gjpqy]/.test(String(str || ''))) return 0;
+  return Math.max(0, Math.round(size * 0.25 + 10 - (gapAfter || 0)));
+}
+function textPlan(free, H) {
+  // Distribuição vertical do slide de texto: quando sobra espaço, o título e o corpo
+  // crescem um pouco (até +18% / +12%) e os vãos entre os blocos crescem (até H*0.02
+  // depois da tag, H*0.05 depois do título, H*0.02 entre parágrafos); o resto divide
+  // meio a meio acima e abaixo do bloco — nada de 35–40% vazio embaixo.
+  const f = Math.max(0, free || 0);
+  return {
+    titleK: 1 + Math.min(0.18, f / (H * 2.4)),
+    bodyK: 1 + Math.min(0.12, f / (H * 3.4)),
+    gapTag: Math.min(Math.floor(H * 0.02), Math.round(f * 0.06)),
+    gapTitle: Math.min(Math.floor(H * 0.05), Math.round(f * 0.14)),
+    gapPara: Math.min(Math.floor(H * 0.02), Math.round(f * 0.05)),
+  };
+}
+
 // ------------------------------------------------------------ tipografia
 function fontFor(kind, size, weight) {
+  if (FONT_KINDS[kind]) return FONT_KINDS[kind](size, weight);
   if (kind === 'serif') return { fs: Math.min(size, FS_CAP), K: size / Math.min(size, FS_CAP), css: (fs) => `${weight} ${fs}px "Fraunces", Georgia, serif` };
   return { fs: size, K: 1, css: (fs) => `${weight} ${fs}px "DM Sans", system-ui, sans-serif` };
 }
@@ -149,7 +263,13 @@ function measureRun(ctx, kind, size, weight, s, track) {
   const w = ctx.measureText(s).width * F.K; ctx.restore(); return w;
 }
 // o = {kind,size,weight,emWeight,lh,maxW,track,balance}
-function layoutText(ctx, str, o) {
+function layoutText(ctx, str, o) { // com maxH: reduz a fonte até caber na altura (texto longo não vaza da arte)
+  if (!o.maxH) return layoutText0(ctx, str, o);
+  let k = 1, L;
+  for (let i = 0; i < 12; i++, k *= 0.92) { L = layoutText0(ctx, str, Object.assign({}, o, { size: Math.max(14, Math.round(o.size * k)), track: (o.track || 0) * k })); if (L.height <= o.maxH) break; }
+  L.shrunk = k < 0.99 || undefined; return L;
+}
+function layoutText0(ctx, str, o) {
   const words = parseRuns(str), emW = o.emWeight || o.weight;
   const run = (maxW) => {
     const lines = []; let line = { items: [], w: 0 };
@@ -226,14 +346,15 @@ function footerRule(ctx, W, H, M, col, label, idx, total) {
 
 // ------------------------------------------------------------ elementos de dados
 function bars(ctx, items, x, y, w, col, W) { // barras horizontais; retorna altura usada
-  const max = Math.max(...items.map((i) => Math.abs(i.valor))), barH = Math.round(W * 0.04), gap = Math.round(W * 0.05), lab = Math.round(W * 0.031);
+  const barH = Math.round(W * 0.04), gap = Math.round(W * 0.05), lab = Math.round(W * 0.031);
+  const L = barLayout(items, w, barH);
   let yy = y;
-  items.forEach((it) => {
+  items.forEach((it, i) => {
     ctx.save(); ctx.font = `500 ${lab}px "DM Sans", system-ui, sans-serif`; ctx.fillStyle = it.destaque ? col.text : col.muted; ctx.textBaseline = 'alphabetic'; ctx.fillText(it.rotulo, x, yy + lab * 0.8);
     ctx.textAlign = 'right'; ctx.font = `700 ${lab}px "DM Sans", system-ui, sans-serif`; ctx.fillStyle = it.destaque ? col.accentSafe || col.accent : col.text; ctx.fillText(it.texto || String(it.valor), x + w, yy + lab * 0.8); ctx.restore();
-    yy += lab * 1.35; const bw = Math.max(barH, w * Math.abs(it.valor) / max);
-    ctx.save(); ctx.fillStyle = col.dark ? 'rgba(255,255,255,.10)' : 'rgba(0,0,0,.08)'; rr(ctx, x, yy, w, barH, barH / 2); ctx.fill();
-    ctx.fillStyle = it.destaque ? (col.accentSafe || col.accent) : (col.dark ? 'rgba(242,239,239,.55)' : 'rgba(30,36,35,.45)'); rr(ctx, x, yy, bw, barH, barH / 2); ctx.fill(); ctx.restore();
+    yy += lab * 1.35; const bw = L[i].width, bh = L[i].height, yb = yy + (barH - bh) / 2;
+    ctx.save(); ctx.fillStyle = col.dark ? 'rgba(255,255,255,.10)' : 'rgba(0,0,0,.08)'; rr(ctx, x, yb, w, bh, bh / 2); ctx.fill();
+    ctx.fillStyle = it.destaque ? (col.data || col.accentSafe || col.accent) : (col.dark ? 'rgba(242,239,239,.55)' : 'rgba(30,36,35,.45)'); rr(ctx, x, yb, bw, bh, bh / 2); ctx.fill(); ctx.restore();
     yy += barH + gap;
   });
   return yy - y - gap;
@@ -241,7 +362,7 @@ function bars(ctx, items, x, y, w, col, W) { // barras horizontais; retorna altu
 
 function tabela(ctx, tb, x, y, w, col, W) { // {cols:[a,b], linhas:[[rotulo,a,b],...]} ; retorna altura
   const lab = Math.round(W * 0.03), rowH = Math.round(W * 0.115), c1 = x + w * 0.60, c2 = x + w; let yy = y;
-  const acc = ratio(lumHex(col.accent), lumHex(col.bg)) >= 3 ? col.accent : col.text;
+  const acc = ratio(lumHex(col.data || col.accent), lumHex(col.bg)) >= 3 ? (col.data || col.accent) : col.text; // valores da tabela = cor de dados (coral)
   ctx.save(); ctx.textBaseline = 'alphabetic';
   if (tb.cols) { ctx.font = `500 ${Math.round(lab * 0.6)}px "DM Sans", sans-serif`; ctx.fillStyle = col.muted; ctx.textAlign = 'right'; if ('letterSpacing' in ctx) ctx.letterSpacing = '1.5px'; ctx.fillText(String(tb.cols[0]).toUpperCase(), c1, yy + lab * 0.6); ctx.fillText(String(tb.cols[1]).toUpperCase(), c2, yy + lab * 0.6); if ('letterSpacing' in ctx) ctx.letterSpacing = '0px'; yy += lab * 1.2; }
   (tb.linhas || []).forEach((r) => {
@@ -268,6 +389,8 @@ function safeEmphasis(col, bgLum) {
 }
 
 async function renderSlide(spec, photo, slide, idx, total) {
+  const XT = spec.tema && THEMES_EXT[spec.tema]; if (XT) return XT.renderSlide(spec, photo, slide, idx, total, KIT);
+  if (spec.layout === 'blocos') spec = Object.assign({}, spec, { layout: 'tipografico' });
   const fmt = spec.formato || 'post', [W, H] = DIM[fmt] || DIM.post, S = H / 1350;
   const sw = spec.swatch || 'grafite', col0 = colorsFor(sw), handle = spec.handle || '@webdiet.com.br';
   const M = Math.round(W * 0.068);
@@ -298,19 +421,27 @@ async function renderCover(ctx, W, H, S, M, spec, photo, slide, col0, idx, total
   const headSize = Math.round(W * (layout === 'cartao' ? 0.062 : 0.078));
   if (layout === 'cartao') {
     const col = Object.assign({}, col0), pad = Math.round(W * 0.055), maxCardW = W * 0.78;
-    const hOpt = { kind: 'serif', size: headSize, weight: 400, emWeight: 700, lh: 1.04, track: -headSize * 0.02, maxW: maxCardW - 2 * pad, balance: true, optical: true };
-    const Lh = layoutText(ctx, head, hOpt);
-    const subOpt = { kind: 'sans', size: Math.round(W * 0.027), weight: 400, lh: 1.32, track: 0, maxW: maxCardW - 2 * pad };
-    const Ls = sub ? layoutText(ctx, sub, subOpt) : null;
-    const pillH = tag ? Math.round(21 * 2.4) : 0, gap1 = tag ? Math.round(W * 0.03) : 0, gap2 = sub ? Math.round(W * 0.036) : 0;
-    const contentH = pillH + gap1 + Lh.height + (Ls ? gap2 + Ls.height : 0);
-    const cw = Math.min(maxCardW, Math.max(Lh.width, Ls ? Ls.width : 0, tag ? measureRun(ctx, 'sans', 21, 700, tag.toUpperCase(), 1.5) + 50 : 0, W * 0.5) + 2 * pad), ch = contentH + 2 * pad;
+    // cabe o texto no cartão: reduz a fonte até o cartão ocupar no máximo ~62% da altura (manchete longa não quebra mais)
+    let Lh, Ls, pillH, gap1, gap2, contentH, cw, ch, k = 1;
+    for (let it = 0; it < 9; it++, k *= 0.88) {
+      const hs = Math.max(26, Math.round(headSize * k)), ss = Math.max(20, Math.round(W * 0.027 * Math.max(k, 0.8)));
+      const hOpt = { kind: 'serif', size: hs, weight: 400, emWeight: 700, lh: 1.04, track: -hs * 0.02, maxW: maxCardW - 2 * pad, balance: true, optical: true };
+      Lh = layoutText(ctx, head, hOpt);
+      const subOpt = { kind: 'sans', size: ss, weight: 400, lh: 1.32, track: 0, maxW: maxCardW - 2 * pad };
+      Ls = sub ? layoutText(ctx, sub, subOpt) : null;
+      pillH = tag ? Math.round(21 * 2.4) : 0; gap1 = tag ? Math.round(W * 0.03) : 0; gap2 = sub ? Math.round(W * 0.036) : 0;
+      contentH = pillH + gap1 + Lh.height + (Ls ? gap2 + Ls.height : 0);
+      cw = Math.min(maxCardW, Math.max(Lh.width, Ls ? Ls.width : 0, tag ? measureRun(ctx, 'sans', 21, 700, tag.toUpperCase(), 1.5) + 50 : 0, W * 0.5) + 2 * pad); ch = contentH + 2 * pad;
+      if (ch <= H * 0.62) break;
+    }
+    if (k < 0.99) info.aviso = 'texto longo: a fonte foi reduzida para caber. Considere encurtar a manchete.';
     // busca a posição com menos sujeito sob o cartão
     const xs = [M, (W - cw) / 2, W - M - cw], cands = [];
     for (const x of xs) for (let y = H * 0.115; y <= H - M * 1.2 - ch; y += H * 0.015) {
       const mass = massIn(sal, x / W, y / H, (x + cw) / W, (y + ch) / H), pref = Math.abs((y + ch) - H * 0.93) / H * 0.8, side = x === M ? 0.012 : (x === W - M - cw ? 0.006 : 0.03);
       cands.push({ x, y, score: mass * 1.0 + pref * 0.22 + side });
     }
+    if (!cands.length) cands.push({ x: xs[1], y: Math.max(H * 0.115, H - M * 1.2 - ch), score: 0 });
     cands.sort((a, b) => a.score - b.score); const best = cands[0];
     const bx = best.x, by = clamp(best.y + dy, H * 0.12, H - M * 1.2 - ch);
     info.placement = { card: [Math.round(bx), Math.round(by), Math.round(cw), Math.round(ch)], mass: +best.score.toFixed(3) };
@@ -331,7 +462,7 @@ async function renderCover(ctx, W, H, S, M, spec, photo, slide, col0, idx, total
   const accent = COVER_ACCENT[sw0(spec)] || '#DBE826';
   const colDark = Object.assign({}, col0, { text: '#F7F5F2', muted: 'rgba(247,245,242,.88)', accent, emphasis: 'color', pillBg: accent === '#DBE826' || accent === '#F3D93E' ? accent : '#FFFFFF', pillFg: INK, logo: '#FFFFFF', rule: 'rgba(255,255,255,.4)' });
   const colInk = Object.assign({}, col0, { text: INK, muted: 'rgba(30,36,35,.70)', accent: INK, emphasis: 'chip', chipBg: '#DBE826', chipFg: INK, pillBg: '#1E2423', pillFg: '#DBE826', logo: INK, rule: 'rgba(30,36,35,.4)' });
-  const hOpt = { kind: 'serif', size: headSize, weight: 600, emWeight: 700, lh: 1.02, track: -headSize * 0.022, maxW: W - 2 * M - (sub ? 0 : 40) - W * 0.06, balance: true, optical: true };
+  const hOpt = { kind: 'serif', size: headSize, weight: 600, emWeight: 700, lh: 1.02, track: -headSize * 0.022, maxW: W - 2 * M - (sub ? 0 : 40) - W * 0.06, balance: true, optical: true, maxH: H * 0.44 };
   const Lh = layoutText(ctx, head, hOpt);
   const subOpt = { kind: 'sans', size: Math.round(W * 0.03), weight: 400, lh: 1.32, track: 0, maxW: W - 2 * M - W * 0.1 };
   const Ls = sub ? layoutText(ctx, sub, subOpt) : null;
@@ -371,9 +502,9 @@ async function renderCover(ctx, W, H, S, M, spec, photo, slide, col0, idx, total
   return { canvas: c, info };
 }
 function sw0(spec) { return spec.swatch || 'grafite'; }
-function creditArt(ctx, W, H, spec) {
+function creditArt(ctx, W, H, spec, color) { // color = cor sobre papel claro; padrão = branco com sombra (sobre foto)
   if (!spec.creditoNaArte || !spec.credito) return;
-  ctx.save(); ctx.font = `400 ${Math.round(W * 0.0135)}px "DM Sans", sans-serif`; ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 4; ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic'; ctx.fillText(spec.credito, W - W * 0.03, H - H * 0.016); ctx.restore();
+  ctx.save(); ctx.font = `400 ${Math.round(W * 0.0135)}px "DM Sans", sans-serif`; ctx.fillStyle = color || 'rgba(255,255,255,.7)'; ctx.shadowColor = color ? 'rgba(0,0,0,0)' : 'rgba(0,0,0,.5)'; ctx.shadowBlur = 4; ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic'; ctx.fillText(spec.credito, W - W * 0.03, H - H * 0.016); ctx.restore();
 }
 function counter(ctx, W, H, M, col, idx, total) {
   const t = String(idx + 1).padStart(2, '0') + ' / ' + String(total).padStart(2, '0');
@@ -388,13 +519,14 @@ async function renderFaixa(ctx, W, H, S, M, spec, photo, slide, col0, idx, total
   let yy = Math.round(H * 0.125);
   if (slide.tag) { const p = pill(ctx, slide.tag, M, yy, col); yy += p.h + Math.round(H * 0.026); }
   const size = Math.round(W * 0.08);
-  const Lh = layoutText(ctx, slide.headline || '', { kind: 'serif', size, weight: 400, emWeight: 700, lh: 1.0, track: -size * 0.022, maxW: W - 2 * M, balance: true, optical: true });
+  const Lh = layoutText(ctx, slide.headline || '', { kind: 'serif', size, weight: 400, emWeight: 700, lh: 1.0, track: -size * 0.022, maxW: W - 2 * M, balance: true, optical: true, maxH: H * 0.34 }); if (Lh.shrunk) info.aviso = 'manchete longa: a fonte foi reduzida para caber';
   drawLayout(ctx, Lh, M, yy, safeEmphasis(col, lumHex(col.bg))); yy += Lh.height + Math.round(H * 0.026);
   let Ls = null; if (slide.sub) { Ls = layoutText(ctx, slide.sub, { kind: 'sans', size: Math.round(W * 0.03), weight: 400, lh: 1.32, track: 0, maxW: W - 2 * M }); drawLayout(ctx, Ls, M, yy, { text: col.muted, emphasis: 'bold', accent: col.text }); yy += Ls.height + Math.round(H * 0.03); }
   const footY = H - Math.round(H * 0.066), bottom = footY - Math.round(H * 0.055);
   const ch = Math.max(240, bottom - yy), cw = W - 2 * M;
   const crop = coverCrop(photo, cw, ch, 'centroid', 0); const sal = crop.sal;
   ctx.save(); rr(ctx, M, yy, cw, ch, W * 0.03); ctx.clip(); drawCover(ctx, photo, M, yy, cw, ch, crop); ctx.restore();
+  creditArt(ctx, W, H, spec, col.dark ? 'rgba(255,255,255,.7)' : 'rgba(30,36,35,.66)'); // crédito CC BY também na capa quando a licença exige
   footerRule(ctx, W, H, M, col, slide.rodape || (total > 1 ? 'Arraste para o lado' : 'Saiba mais na legenda'), idx + 1, total);
   info.placement = { card: [M, yy, cw, ch] }; info.cor = { texto: col.text, acento: col.accent };
   return { canvas: c, info };
@@ -408,7 +540,7 @@ async function renderTypoCover(ctx, W, H, S, M, spec, photo, slide, col0, idx, t
   let yy = Math.round(H * (spec.formato === 'story' ? 0.2 : 0.2));
   if (slide.tag) { const p = pill(ctx, slide.tag, M, yy, col); yy += p.h + Math.round(H * 0.035); }
   const size = Math.round(W * 0.105);
-  const Lh = layoutText(ctx, slide.headline || '', { kind: 'serif', size, weight: 400, emWeight: 700, lh: 1.0, track: -size * 0.024, maxW: W - 2 * M, balance: true, optical: true });
+  const Lh = layoutText(ctx, slide.headline || '', { kind: 'serif', size, weight: 400, emWeight: 700, lh: 1.0, track: -size * 0.024, maxW: W - 2 * M, balance: true, optical: true, maxH: H * 0.46 }); if (Lh.shrunk) info.aviso = 'manchete longa: a fonte foi reduzida para caber';
   drawLayout(ctx, Lh, M, yy, safeEmphasis(col, lumHex(col.bg))); yy += Lh.height + Math.round(H * 0.035);
   if (slide.sub) { const Ls = layoutText(ctx, slide.sub, { kind: 'sans', size: Math.round(W * 0.032), weight: 400, lh: 1.32, track: 0, maxW: W - 2 * M - W * 0.06 }); drawLayout(ctx, Ls, M, yy, { text: col.muted, emphasis: 'bold', accent: col.text }); }
   footerRule(ctx, W, H, M, col, slide.rodape || (total > 1 ? 'Arraste para o lado' : 'Saiba mais na legenda'), idx + 1, total);
@@ -419,25 +551,30 @@ async function renderTypoCover(ctx, W, H, S, M, spec, photo, slide, col0, idx, t
 // ---- miolo: texto | dado | lista | fonte
 async function renderInterior(ctx, W, H, S, M, spec, photo, slide, col0, idx, total, info, c) {
   const col = Object.assign({}, col0), handle = spec.handle || '@webdiet.com.br', tipo = slide.tipo;
+  const dataAcc = col.data || col.accent; // coral = cor de dados em todo o miolo (número, barras, numerais, tabela)
   paper(ctx, W, H, col);
   await lockup(ctx, M, Math.round(H * 0.06), col, W, handle, false); counter(ctx, W, H, M, col, idx, total);
   const footY = H - Math.round(H * 0.066), bottomLimit = footY - Math.round(H * 0.05);
   let yy = Math.round(H * 0.125); const emc = safeEmphasis(col, lumHex(col.bg));
-  const T = (str, size, o) => layoutText(ctx, str, Object.assign({ kind: 'serif', size, weight: 700, emWeight: 700, lh: 0.98, track: -size * 0.024, maxW: W - 2 * M, balance: true, optical: true }, o || {}));
+  const T = (str, size, o) => layoutText(ctx, str, Object.assign({ kind: 'serif', size, weight: 700, emWeight: 700, lh: 0.98, track: -size * 0.024, maxW: W - 2 * M, balance: true, optical: true, maxH: H * 0.3 }, o || {}));
   const bodyOpt = { kind: 'sans', size: Math.round(W * 0.0335), weight: 400, lh: 1.36, track: 0, maxW: W - 2 * M };
   const bodyCol = { text: col.dark ? 'rgba(242,239,239,.88)' : col.text, emphasis: 'bold', accent: col.text };
-  const para = (txt, y) => { // vários parágrafos separados por linha em branco
-    let h = 0; String(txt || '').split(/\n\s*\n/).forEach((p, i) => { if (!p.trim()) return; const L = layoutText(ctx, p.replace(/\n/g, ' '), bodyOpt); if (y !== null) drawLayout(ctx, L, M, y + h, bodyCol); h += L.height + (i >= 0 ? Math.round(bodyOpt.size * 0.95) : 0); }); return Math.max(0, h - Math.round(bodyOpt.size * 0.95)); };
+  const para = (txt, y, sizeK, extraGap) => { // vários parágrafos separados por linha em branco; sizeK/extraGap = crescimento do textPlan
+    sizeK = sizeK || 1; extraGap = extraGap || 0;
+    const o = Object.assign({}, bodyOpt, { size: Math.round(bodyOpt.size * sizeK) });
+    const gap = Math.round(o.size * 0.95) + extraGap;
+    let h = 0; const paras = String(txt || '').split(/\n\s*\n/).filter((p) => p.trim());
+    paras.forEach((p) => { const L = layoutText(ctx, p.replace(/\n/g, ' '), o); if (y !== null) drawLayout(ctx, L, M, y + h, bodyCol); h += L.height + gap; });
+    return Math.max(0, h - gap); };
   const label = slide.rodape || (idx + 1 < total ? 'Arraste para o lado' : 'Salve para consultar');
   if (tipo === 'dado') {
     if (slide.tag) { const p = pill(ctx, slide.tag, M, yy, col); yy += p.h + Math.round(H * 0.03); }
-    const numSize = Math.round(W * (String(slide.numero || '').length > 6 ? 0.2 : 0.3));
+    const numSize = bigNumberSize(slide.numero, W);
     const N = layoutText(ctx, slide.numero || '', { kind: 'serif', size: numSize, weight: 700, emWeight: 700, lh: 1, track: -numSize * 0.03, maxW: W - 2 * M, optical: true });
-    const numCol = Object.assign({}, emc, { text: emc.emphasis === 'chip' ? col.text : col.accent });
-    if (col.emphasis === 'chip' || ratio(lumHex(col.accent), lumHex(col.bg)) < 3) numCol.text = col.text; // número nunca em cor ilegível
-    drawLayout(ctx, N, M, yy, { text: numCol.text, emphasis: 'bold', accent: numCol.text }); yy += N.height + Math.round(H * 0.026);
+    const numCol = ratio(lumHex(dataAcc), lumHex(col.bg)) >= 3 ? dataAcc : col.text; // número gigante = cor de dados (coral no papel claro), nunca em cor ilegível
+    drawLayout(ctx, N, M, yy, { text: numCol, emphasis: 'bold', accent: numCol }); yy += N.height + Math.round(H * 0.026) + descenderClearance(slide.numero, numSize, Math.round(H * 0.026));
     if (slide.rotulo) { const R = T(slide.rotulo, Math.round(W * 0.056), { weight: 400, emWeight: 700, lh: 1.04 }); drawLayout(ctx, R, M, yy, emc); yy += R.height + Math.round(H * 0.03); }
-    if (slide.barras) { const bc = Object.assign({}, col, { accentSafe: ratio(lumHex(col.accent), lumHex(col.bg)) >= 3 ? col.accent : col.text }); yy += Math.round(H * 0.012); yy += bars(ctx, slide.barras, M, yy, W - 2 * M, bc, W) + Math.round(H * 0.035); }
+    if (slide.barras) { const bc = Object.assign({}, col, { accentSafe: ratio(lumHex(dataAcc), lumHex(col.bg)) >= 3 ? dataAcc : col.text }); yy += Math.round(H * 0.012); yy += bars(ctx, slide.barras, M, yy, W - 2 * M, bc, W) + Math.round(H * 0.035); }
     if (slide.tabela) yy += tabela(ctx, slide.tabela, M, yy, W - 2 * M, col, W) + Math.round(H * 0.035);
     if (slide.corpo) { const h = para(slide.corpo, null); if (yy + h <= bottomLimit) para(slide.corpo, yy); else info.aviso = 'corpo não coube no slide'; }
   } else if (tipo === 'lista') {
@@ -447,7 +584,7 @@ async function renderInterior(ctx, W, H, S, M, spec, photo, slide, col0, idx, to
     items.forEach((it, i) => {
       const y0 = yy + i * rowH; ctx.save(); ctx.strokeStyle = col.rule; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(M, y0); ctx.lineTo(W - M, y0); ctx.stroke(); ctx.restore();
       const nsz = Math.round(W * 0.06); const NL = layoutText(ctx, String(i + 1).padStart(2, '0'), { kind: 'serif', size: nsz, weight: 700, lh: 1, track: -1, maxW: 200 });
-      drawLayout(ctx, NL, M, y0 + rowH * 0.2, { text: ratio(lumHex(col.accent), lumHex(col.bg)) >= 3 ? col.accent : col.text, emphasis: 'bold', accent: col.text });
+      drawLayout(ctx, NL, M, y0 + rowH * 0.2, { text: ratio(lumHex(dataAcc), lumHex(col.bg)) >= 3 ? dataAcc : col.text, emphasis: 'bold', accent: col.text }); // numerais = cor de dados (coral no papel claro)
       const L = layoutText(ctx, it, Object.assign({}, bodyOpt, { size: Math.round(W * 0.0335), maxW: W - 2 * M - W * 0.16, lh: 1.3 })); drawLayout(ctx, L, M + W * 0.16, y0 + rowH * 0.2 + 2, bodyCol);
     });
   } else if (tipo === 'fonte') {
@@ -460,10 +597,44 @@ async function renderInterior(ctx, W, H, S, M, spec, photo, slide, col0, idx, to
     if (slide.cta) { const y = bottomLimit - 52 - (spec.credito ? 40 : 0); pill(ctx, slide.cta, M, y, col, 21); }
     if (spec.credito) microCaps(ctx, spec.credito, M, bottomLimit + 14, col, 13, 'left');
   } else { // texto
-    if (slide.tag) { const p = pill(ctx, slide.tag, M, yy, col); yy += p.h + Math.round(H * 0.03); }
-    const Tl = T(slide.titulo || '', Math.round(W * 0.092), { weight: 600, emWeight: 700 }); drawLayout(ctx, Tl, M, yy, emc); yy += Tl.height + Math.round(H * 0.045);
-    const h = para(slide.corpo, null); para(slide.corpo, yy); yy += h + Math.round(H * 0.035);
-    if (slide.foto !== false && photo) { const ch = bottomLimit - yy; if (ch >= 250) { const cw = W - 2 * M, crop = coverCrop(photo, cw, ch, 'centroid', 0); ctx.save(); rr(ctx, M, yy, cw, ch, W * 0.03); ctx.clip(); drawCover(ctx, photo, M, yy, cw, ch, crop); ctx.restore(); info.placement = { card: [M, Math.round(yy), cw, Math.round(ch)] }; } else info.aviso = 'sem espaço para a foto'; }
+    // Distribui verticalmente: sem foto (ou foto sem corte seguro) o texto cresce e
+    // ancora no meio da altura útil — nunca aviso + 35–40% vazio embaixo.
+    const tagH = slide.tag ? Math.round(21 * 2.4) + Math.round(H * 0.03) : 0;
+    const availH = bottomLimit - yy;
+    const gapTitle0 = Math.round(H * 0.045);
+    const titleSize = Math.round(W * 0.092);
+    let Tl = T(slide.titulo || '', titleSize, { weight: 600, emWeight: 700 });
+    const bodyH0 = para(slide.corpo, null);
+    // Faixa de foto: só se couber com corte seguro da cabeça (bandCrop); senão
+    // o texto distribui e preenche o espaço — nada de "sem espaço para a foto".
+    let band = null, bandH = 0;
+    if (slide.foto !== false && photo) {
+      const ch = bottomLimit - (yy + tagH + Tl.height + gapTitle0 + bodyH0 + Math.round(H * 0.035));
+      if (ch >= 250) {
+        const cw = W - 2 * M, iw = photo.naturalWidth || photo.width, ih = photo.naturalHeight || photo.height;
+        band = bandCrop(saliency(photo, iw, ih, 64), iw, ih, cw, ch);
+        if (band) bandH = ch;
+      }
+    }
+    if (band) {
+      if (slide.tag) { const p = pill(ctx, slide.tag, M, yy, col); yy += p.h + Math.round(H * 0.03); }
+      drawLayout(ctx, Tl, M, yy, emc); yy += Tl.height + Math.round(H * 0.045);
+      para(slide.corpo, yy); yy += bodyH0 + Math.round(H * 0.035);
+      const cw = W - 2 * M;
+      ctx.save(); rr(ctx, M, yy, cw, bandH, W * 0.03); ctx.clip(); drawCover(ctx, photo, M, yy, cw, bandH, band); ctx.restore();
+      info.placement = { card: [M, Math.round(yy), cw, Math.round(bandH)] };
+    } else {
+      const plan = textPlan(Math.max(0, availH - (tagH + Tl.height + gapTitle0 + bodyH0)), H);
+      if (plan.titleK > 1) Tl = T(slide.titulo || '', Math.round(titleSize * plan.titleK), { weight: 600, emWeight: 700 });
+      const bodyH1 = para(slide.corpo, null, plan.bodyK, plan.gapPara);
+      const usedH = tagH + plan.gapTag + Tl.height + gapTitle0 + plan.gapTitle + bodyH1;
+      const topPad = Math.max(0, (availH - usedH) / 2);
+      let y = yy + topPad;
+      if (slide.tag) { const p = pill(ctx, slide.tag, M, y, col); y += p.h + Math.round(H * 0.03) + plan.gapTag; }
+      drawLayout(ctx, Tl, M, y, emc); y += Tl.height + gapTitle0 + plan.gapTitle;
+      para(slide.corpo, y, plan.bodyK, plan.gapPara);
+      if (tagH + Tl.height + gapTitle0 + bodyH1 > availH) info.aviso = 'texto longo: encurte o corpo';
+    }
   }
   footerRule(ctx, W, H, M, col, label, idx + 1, total);
   info.cor = { texto: col.text, acento: col.accent, emphasis: emc.emphasis };
@@ -478,6 +649,8 @@ async function renderAll(spec, photo) {
   for (let i = 0; i < slides.length; i++) { out.push(await renderSlide(spec, photo, slides[i], i, slides.length)); }
   return out;
 }
-const WD = { VERSION, SW, DIM, renderAll, renderSlide, saliency, loadFonts, loadImage, massIn, coverCrop };
+const KIT = { mk, rr, rgba, hex2rgb, lumHex, ratio, clamp, loadImage, saliency, massIn, lumStats, coverCrop, drawCover, layoutText, drawLayout, measureRun, parseRuns, DIM, fontKinds: FONT_KINDS, barLayout, bigNumberSize, descenderClearance, salientBox, salientCells, bandCrop, textPlan, dataAccent: DATA_ACCENT };
+function registerTheme(id, impl) { THEMES_EXT[id] = impl; }
+const WD = { VERSION, SW, DIM, renderAll, renderSlide, saliency, loadFonts, loadImage, massIn, coverCrop, kit: KIT, themes: THEMES_EXT, registerTheme };
 root.WD = WD;
 })(typeof window !== 'undefined' ? window : globalThis);

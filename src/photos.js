@@ -69,6 +69,41 @@ function score(c, tall) {
   return shape * 0.6 + res * 0.4;
 }
 
+// A foto tem que combinar com o estudo: o público (idosos, crianças, gestantes…)
+// é o primeiro critério de adequação, antes de resolução e ordem de busca.
+// audience = chaves de populationTerms (compose.js): 'elderly', 'children', 'pregnant', 'women', 'men', 'athletes'.
+const AUDIENCE_MATCH = {
+  elderly: ['elderly', 'senior', 'older adult', 'older people', 'ageing', 'aging', 'retirement', 'grandmother', 'grandfather'],
+  children: ['child', 'children', 'kid', 'baby', 'infant', 'toddler', 'school'],
+  pregnant: ['pregnant', 'pregnancy', 'expecting mother'],
+  women: ['woman', 'women', 'female'],
+  men: ['man', 'men', 'male'],
+  athletes: ['athlete', 'gym', 'workout', 'training', 'runner', 'sport'],
+};
+const AUDIENCE_AVOID = {
+  elderly: ['young adult', 'teen', 'young woman', 'young man', 'young people'],
+  children: ['adult', 'elderly', 'senior'],
+  pregnant: [],
+  women: ['man', 'men', 'male'],
+  men: ['woman', 'women', 'female'],
+  athletes: [],
+};
+// Mais de uma pessoa no quadro (segunda pessoa na borda, casal, turma): a arte recorta
+// e a segunda pessoa vira um pedaço desfocado — penaliza forte.
+const MULTI_PERSON = /group|crowd|team|couple|two women|two men|two people|friends|family|class|audience|together/i;
+/** scoreAudience(foto, ['elderly']): +0.25 por público que bate, −0.25 por público que desencontra, −0.35 se há mais de uma pessoa. */
+export function scoreAudience(foto, audience) {
+  if (!audience || !audience.length) return 0;
+  const t = ((foto.titulo || '') + ' ' + (foto.autor || '')).toLowerCase();
+  let s = 0;
+  for (const a of audience) {
+    if ((AUDIENCE_MATCH[a] || []).some((w) => t.includes(w))) s += 0.25;
+    if ((AUDIENCE_AVOID[a] || []).some((w) => t.includes(w))) s -= 0.25;
+  }
+  if (MULTI_PERSON.test(t)) s -= 0.35;
+  return s;
+}
+
 /**
  * searchPhotos("strength training woman|gym dumbbells", 8, { tall:false })
  * Consultas em inglês rendem bem mais; use "|" para combinar várias.

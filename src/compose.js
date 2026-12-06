@@ -2,7 +2,7 @@
 // checagem de números contra o artigo, link do app (ou specUrl) e legenda pronta.
 import { validate, summarize, TYPE_TITLES, FIT } from './schema.js';
 import { buildLink, buildSpecUrlLink } from './link.js';
-import { searchPhotos } from './photos.js';
+import { searchPhotos, scoreAudience } from './photos.js';
 import { readArticle, numbersIn } from './articles.js';
 import { captionTemplate } from './style.js';
 import { hostSpec, DEFAULT_LINK_MAX } from './hosting.js';
@@ -15,6 +15,30 @@ export function photoQueryFromArticle(a) {
   const kw = (a.palavras || []).filter((k) => k.split(' ').length <= 3).slice(0, 3);
   const t = String(a.titulo || '').toLowerCase().replace(/[^a-z\s-]/g, ' ').split(/\s+/).filter((w) => w.length > 3 && !STOP.has(w)).slice(0, 4).join(' ');
   return [t, ...kw].filter(Boolean).join('|') || 'healthy food nutrition';
+}
+
+// Público do estudo, para a foto combinar com quem o estudo estudou (ex.: 60+ para
+// estudo com idosos — nada de modelo jovem). Lê título, palavras-chave, resumo e a
+// população extraída do artigo (articles.js: extraido.populacao).
+const POPULATION_TERMS = [
+  [/elder|older adults|aging|ageing|60\+|65\+|senior/i, ['elderly']],
+  [/child|children|pediatr|infant|adolescen/i, ['children']],
+  [/pregnan/i, ['pregnant']],
+  [/women|female/i, ['women']],
+  [/men\b|male/i, ['men']],
+  [/athlet|gym|strength training|resistance training/i, ['athletes']],
+];
+export function populationTerms(a) {
+  const hay = [a && a.titulo, a && (a.palavras || []).join(' '), a && a.resumo, a && a.extraido && a.extraido.populacao && a.extraido.populacao.join(' ')].filter(Boolean).join(' ');
+  const out = [];
+  for (const [re, terms] of POPULATION_TERMS) if (re.test(hay)) for (const t of terms) if (!out.includes(t)) out.push(t);
+  return out;
+}
+// Busca em inglês por público, anexada como alternativa à consulta da foto.
+const AUDIENCE_QUERIES = { elderly: 'elderly people', children: 'children', pregnant: 'pregnant woman', women: 'woman', men: 'man', athletes: 'athletes training' };
+/** Anexa a busca por público como alternativa à consulta (searchPhotos separa por "|"). */
+export function withAudienceQuery(q, audience) {
+  return audience && audience.length ? q + '|' + audience.map((a) => AUDIENCE_QUERIES[a] || a).join('|') : q;
 }
 
 // Temas comuns → buscas concretas que costumam ter foto livre (quando os termos do artigo não acham nada)
@@ -37,12 +61,22 @@ export function photoFallbacks(a, spec) {
   return out;
 }
 
-function pickPhoto(fotos, tall) {
+export function pickPhoto(fotos, tall, audience) {
   const ok = fotos.filter((f) => f.largura >= 1080 || (tall && f.altura >= 1350));
   const pref = (f) => (/CC0|PDM|public domain/i.test(f.licenca) ? 0.2 : /BY-SA/i.test(f.licenca) ? -0.1 : 0);
-  const pool = (ok.length ? ok : fotos).map((f, i) => ({ f, s: -i * 0.05 + pref(f) + (tall ? (f.altura > f.largura ? 0.2 : 0) : (f.largura / f.altura < 1.05 && f.largura / f.altura > 0.6 ? 0.15 : 0)) }));
+  const pool = (ok.length ? ok : fotos).map((f, i) => ({ f, s: -i * 0.05 + pref(f) + (tall ? (f.altura > f.largura ? 0.2 : 0) : (f.largura / f.altura < 1.05 && f.largura / f.altura > 0.6 ? 0.15 : 0)) + scoreAudience(f, audience) }));
   pool.sort((a, b) => b.s - a.s);
   return pool.length ? pool[0].f : null;
+}
+
+/** Aplica a foto escolhida no spec: url, crédito e — quando a licença exige (CC BY/BY-SA) —
+ * o crédito também na capa (creditoNaArte), que o app desenha no rodapé da capa. */
+export function applyPhotoChoice(spec, chosen) {
+  if (!chosen) return spec;
+  spec.foto = chosen.url;
+  if (!spec.credito) spec.credito = chosen.credito;
+  if (chosen.exige_credito) spec.creditoNaArte = true;
+  return spec;
 }
 
 /** Citação que cabe no slide: encurta o título do artigo (o completo vai na legenda). */
@@ -177,14 +211,17 @@ export async function createPost(input, ctx = {}) {
   let chosen = null, alternatives = [];
   if (input.photo) spec.foto = input.photo;
   if (!spec.foto && input.auto_photo !== false && !(type !== 'texto' && spec.layout === 'tipografico')) {
-    const q0 = input.photo_query || (art ? photoQueryFromArticle(art) : type === 'texto' ? 'healthy food plate' : plain(spec.capa && spec.capa.headline));
+    const audience = art ? populationTerms(art) : [];
+    const qBase = input.photo_query || (art ? photoQueryFromArticle(art) : type === 'texto' ? 'healthy food plate' : plain(spec.capa && spec.capa.headline));
+    // a foto tem que combinar com o público do estudo: a busca por público entra como alternativa
+    const q0 = input.photo_query ? qBase : withAudienceQuery(qBase, audience);
     try {
       const tall = (spec.formato || spec.format) === 'story' || type === 'texto';
       const tries = [q0, ...(input.photo_query ? [] : photoFallbacks(art, spec))].filter((x, i, a) => x && a.indexOf(x) === i).slice(0, 3);
       let q = q0, r = { fotos: [] };
-      for (q of tries) { r = await searchPhotos(q, 8, { tall }); chosen = pickPhoto(r.fotos, tall); if (chosen) break; }
+      for (q of tries) { r = await searchPhotos(q, 8, { tall }); chosen = pickPhoto(r.fotos, tall, audience); if (chosen) break; }
       alternatives = r.fotos.filter((f) => f !== chosen).slice(0, 4).map((f) => ({ url: f.url, thumb: f.thumb, credito: f.credito, licenca: f.licenca }));
-      if (chosen) { spec.foto = chosen.url; if (!spec.credito) spec.credito = chosen.credito; notes.push(`Foto escolhida automaticamente para "${q}": ${chosen.credito} (${chosen.pagina}). Para trocar, chame de novo com "photo" = url de uma das alternativas ou com "photo_query" em inglês.`); }
+      if (chosen) { applyPhotoChoice(spec, chosen); notes.push(`Foto escolhida automaticamente para "${q}": ${chosen.credito} (${chosen.pagina}).${chosen.exige_credito ? ' O crédito vai também na capa.' : ''} Para trocar, chame de novo com "photo" = url de uma das alternativas ou com "photo_query" em inglês.`); }
       else notes.push(`Nenhuma foto livre para "${q0}"; passe "photo_query" em inglês, mais concreta (ex.: "woman lifting dumbbells gym").`);
     } catch (e) { notes.push('busca de foto falhou: ' + e.message); }
   }
