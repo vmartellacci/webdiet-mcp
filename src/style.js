@@ -36,6 +36,7 @@ export const SCHEMA_DOC = `# Esquema do spec (deep link: <app>#<tipo>?spec=<base
 ## carrossel e cartao (mesmo objeto; "cartao" = só a capa, sem slides)
 {
   "layout": "sobre" | "cartao" | "faixa" | "tipografico",   // padrão: carrossel "sobre", cartao "cartao"; sem foto: "tipografico"
+  "tema": "webdiet" | "viviomed",                           // padrão "webdiet"; "viviomed" é protegido por senha no app (o link pede a senha; sem ela, abre em WebDiet). Pergunte ao usuário antes de gerar; nunca assuma.
   "swatch": "grafite" | "lima" | "verde" | "claro",         // padrão "grafite"
   "miolo": "claro" | "escuro",                               // só carrossel: papel claro (padrão) ou escuro
   "formato": "post" (1080×1350) | "story" (1080×1920),
@@ -59,6 +60,9 @@ export const SCHEMA_DOC = `# Esquema do spec (deep link: <app>#<tipo>?spec=<base
   ]
 }
 
+## Visual: varie a cada post
+Nunca repita o combo padrão (layout "sobre", swatch "grafite", miolo "claro", formato "post") por preguiça: escolha layout, swatch, formato e miolo de acordo com a foto e o conteúdo, e varie de um post para o outro. Valores válidos — layout: "sobre" | "cartao" | "faixa" | "tipografico"; swatch: "grafite" | "lima" | "verde" | "claro"; formato: "post" (1080×1350) | "story" (1080×1920); miolo: "claro" | "escuro". No texto: layout "sobre" | "cartao" | "faixa" | "limpo", variant igual ao swatch, format "story" | "post" | "square" (1080×1080, só no texto).
+
 ## Limites para caber (create_post recusa acima disso e diz quanto cortar; contam caracteres sem os *asteriscos*)
 - capa: tag ≤ 34 · headline ≤ 75 (≤ 95 no layout cartao; ideal ≤ 12 palavras) · sub ≤ 110 · rodape ≤ 40
 - texto: tag ≤ 28 · titulo ≤ 70 · corpo ≤ 380 com foto (≤ 650 com "foto": false)
@@ -72,7 +76,7 @@ export const SCHEMA_DOC = `# Esquema do spec (deep link: <app>#<tipo>?spec=<base
   "text": "a frase (≤ 220 em bloco, ≤ 120 na curva; em bloco, *palavra* = negrito e | = quebra de linha)",
   "mode": "block" | "curve",               // padrão "block"; "curve" sem "auto" = o usuário desenha a curva com o dedo
   "auto": true,                            // curva automática em volta do assunto da foto (contorno)
-  "theme": "webdiet" | "nanquim",          // padrão "webdiet" (nanquim = Instagram pessoal do Victor)
+  "theme": "webdiet" | "nanquim" | "viviomed",          // padrão "webdiet" (nanquim = Instagram pessoal do Victor; viviomed = tema protegido por senha no app)
   "variant": "grafite" | "lima" | "verde" | "claro",
   "layout": "sobre" | "cartao" | "faixa" | "limpo",
   "format": "story" | "post" | "square",   // padrão "story"
@@ -104,7 +108,7 @@ export function styleGuide(section = 'tudo') {
   return Object.values(parts).join('\n');
 }
 
-/** Legenda no padrão WebDiet. Campos ausentes viram {{marcadores}} para o modelo preencher com dados reais. */
+/** Legenda no padrão do tema (WebDiet ou VivioMed). Campos ausentes viram {{marcadores}} para o modelo preencher com dados reais. */
 export function captionTemplate(f = {}) {
   const v = (k, ph) => (f[k] && String(f[k]).trim()) || `{{${ph}}}`;
   const list = (k, ph) => (Array.isArray(f[k]) && f[k].length ? f[k].map((x) => '• ' + x).join('\n') : `{{${ph}}}`);
@@ -138,18 +142,20 @@ Checklist antes de publicar
 - [ ] Conferido por um humano (Victor) antes de postar`;
 }
 
-export function artigoCarrosselPrompt({ artigo = '', tema = '', tipo = 'carrossel', foto = '' } = {}) {
+export function artigoCarrosselPrompt({ artigo = '', tema = '', tipo = 'carrossel', foto = '', marca = '' } = {}) {
   const fonte = artigo ? `O usuário trouxe o artigo: ${artigo}` : tema ? `O usuário quer um post sobre: "${tema}". Ache o artigo.` : 'Peça ao usuário o artigo (DOI, PMID, link, PDF ou texto colado) ou um tema para buscar.';
-  return `Você vai transformar um artigo científico em um post de Instagram da WebDiet (@webdiet.com.br), software para nutricionistas, já pronto no design do app. Tipo: ${tipo}.
+  const marcaTxt = marca === 'viviomed' ? 'da VivioMed' : marca === 'webdiet' ? 'da WebDiet (@webdiet.com.br), software para nutricionistas' : 'da WebDiet ou da VivioMed (o tema que o usuário escolher)';
+  return `Você vai transformar um artigo científico em um post de Instagram ${marcaTxt}, já pronto no design do app. Tipo: ${tipo}. Tema da marca: ${marca || '(pergunte ao usuário — veja o passo 0)'}.
 ${fonte}
 
 Siga em ordem:
 
+0. PERGUNTE ANTES DE GERAR. Se o usuário ainda não disse, pergunte: qual tema da marca — WebDiet ou VivioMed —, qual tipo de post — carrossel científico, post com cartão ou texto no traço — e o visual — layout (Sobre a foto, Cartão, Faixa ou Tipográfico), variante (Grafite, Lima, Verde ou Claro) e formato (Post 1080×1350 ou Story 1080×1920; Quadrado 1080×1080 só no texto no traço). Só gere depois da resposta; nunca assuma WebDiet + carrossel + o mesmo visual. Se o usuário não escolher o visual, varie a cada post (nunca o combo padrão sobre/grafite/claro/post) — escolha de acordo com a foto e o conteúdo. ${marca ? `Tema já escolhido: ${marca} — use-o no campo "tema" (carrossel/cartão) ou "theme" (texto) do spec e no parâmetro "tema" do create_post.` : ''}
 1. REGRAS. Chame webdiet_style_guide uma vez e siga marca, estilo, regras de texto, esquema e limites de tamanho.
 2. ARTIGO. ${artigo ? 'Chame read_article com esse identificador (ou com o texto colado / do PDF em "text").' : 'Chame search_articles(query em inglês, since_months 6, n 8). Mostre as 3 melhores opções (título, revista, data, desenho) e escolha a de desenho mais forte e mais recente, ou deixe o usuário escolher. Depois chame read_article com o DOI ou PMID.'} Se o artigo for fraco (revisão narrativa, estudo animal, protocolo sem resultados), avise e sugira outro.
 3. FATOS. Use só o que veio em read_article: extraido.n, duracao, resultados_com_numeros, limitacoes_declaradas, resumo e texto_completo. Traduza para pt-BR sem mudar nenhum valor (vírgula decimal, sinal −). Se faltar um número, não invente: deixe de fora.
-4. SPEC. Escreva o spec do tipo "${tipo}" na voz WebDiet: capa com headline ≤ 12 palavras e *palavra-chave*; sub com quem/quantos/quanto tempo; ${tipo === 'carrossel' ? 'slides: texto (o achado) → dado (número principal com barras) → dado ou lista → lista "O que levar pro *consultório*" → fonte (só "limites" em pt-BR; a citação o servidor preenche)' : 'sem slides'}. Respeite os limites de caracteres.
-5. POST. Chame create_post({ type: "${tipo}", spec, article: "<DOI ou PMID>"${foto ? `, photo: "${foto}"` : ', photo_query: "<cena em inglês, ex.: woman lifting dumbbells gym>"'} }). Ele escolhe a foto de licença livre, completa a etiqueta e a citação, confere se cabe e se os números batem com o artigo. Se vier status "erro", corrija exatamente os campos apontados e chame de novo. Trate os avisos.
+4. SPEC. Escreva o spec do tipo "${tipo}" na voz do tema escolhido, com "tema" (carrossel/cartão) ou "theme" (texto) igual ao tema escolhido ("webdiet" ou "viviomed"): capa com headline ≤ 12 palavras e *palavra-chave*; sub com quem/quantos/quanto tempo; ${tipo === 'carrossel' ? 'slides: texto (o achado) → dado (número principal com barras) → dado ou lista → lista "O que levar pro *consultório*" → fonte (só "limites" em pt-BR; a citação o servidor preenche)' : tipo === 'cartao' ? 'só a capa, sem slides' : 'uma frase curta com o achado (text, até 220 caracteres em bloco), sem números inventados'}. Escolha o visual explicitamente (layout, swatch, formato e miolo no carrossel/cartão; variant, layout e format no texto) e varie de um post para o outro. Respeite os limites de caracteres.
+5. POST. Chame create_post({ type: "${tipo}", tema: "<o tema escolhido: webdiet ou viviomed>", spec, article: "<DOI ou PMID>"${foto ? `, photo: "${foto}"` : ', photo_query: "<cena em inglês, ex.: woman lifting dumbbells gym>"'} }). Ele escolhe a foto de licença livre, completa a etiqueta e a citação, confere se cabe e se os números batem com o artigo. Se vier status "erro", corrija exatamente os campos apontados e chame de novo. Trate os avisos.
 6. ENTREGA. Responda com: o link do app (abre o post pronto para revisar e exportar), a legenda que veio em "caption" (revise o texto), o crédito da foto, as alternativas de foto e o lembrete de que nada foi publicado e um humano confere os números antes de postar.`;
 }
 

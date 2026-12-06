@@ -36,14 +36,14 @@ const SlideFonte = z.object({ tipo: z.literal('fonte'), tag: str(60).optional(),
 export const Slide = z.discriminatedUnion('tipo', [SlideTexto, SlideDado, SlideLista, SlideFonte]);
 
 const Common = {
-  estilo: z.literal('ofit').optional(), layout: z.enum(LAYOUTS).optional(), swatch: z.enum(SWATCHES).optional(), miolo: z.enum(['claro', 'escuro']).optional(),
+  estilo: z.literal('ofit').optional(), tema: z.enum(['webdiet', 'viviomed']).optional(), layout: z.enum(LAYOUTS).optional(), swatch: z.enum(SWATCHES).optional(), miolo: z.enum(['claro', 'escuro']).optional(),
   formato: z.enum(['post', 'story']).optional(), textoModo: z.enum(['auto', 'claro', 'escuro']).optional(), posicao: z.enum(['base', 'topo']).optional(),
   ajusteY: z.number().min(-15).max(15).optional(), handle: str(40).optional(), credito: str(200).optional(), creditoNaArte: z.boolean().optional(), foto: photo.optional(),
 };
 export const CartaoSpec = z.object({ ...Common, capa: Capa, slides: z.array(Slide).max(0, 'post com cartão não tem slides (use carrossel)').optional() }).strict();
 export const CarrosselSpec = z.object({ ...Common, capa: Capa, slides: z.array(Slide).min(1, 'carrossel precisa de pelo menos 1 slide além da capa').max(9) }).strict();
 export const TextoSpec = z.object({
-  text: z.string().min(1, 'text é obrigatório').max(280), theme: z.enum(['webdiet', 'nanquim']).optional(), mode: z.enum(['curve', 'block']).optional(),
+  text: z.string().min(1, 'text é obrigatório').max(280), theme: z.enum(['webdiet', 'nanquim', 'viviomed']).optional(), mode: z.enum(['curve', 'block']).optional(),
   format: z.enum(['story', 'post', 'square']).optional(), variant: z.enum(SWATCHES).optional(), layout: z.enum(TEXTO_LAYOUTS).optional(),
   upper: z.boolean().optional(), handle: str(40).optional(), foto: photo.optional(), auto: z.boolean().optional(), credito: str(200).optional(),
 }).strict();
@@ -71,8 +71,13 @@ export function coerce(type, spec) {
 
 export function normalize(type, spec) {
   const s = JSON.parse(JSON.stringify(spec));
-  if (type === 'texto') return Object.assign({ theme: 'webdiet', variant: 'grafite', mode: 'block', format: 'story', layout: 'sobre' }, s);
+  if (type === 'texto') {
+    const out = Object.assign({ theme: 'webdiet', variant: 'grafite', mode: 'block', format: 'story', layout: 'sobre' }, s);
+    if (out.theme === 'viviomed' && out.handle === '@webdiet.com.br') delete out.handle; // a arroba é do tema; o app usa a do VivioMed
+    return out;
+  }
   const out = Object.assign({ estilo: 'ofit', layout: type === 'cartao' ? 'cartao' : 'sobre', swatch: 'grafite', miolo: 'claro', formato: 'post', textoModo: 'auto', handle: '@webdiet.com.br' }, s);
+  if (out.tema === 'viviomed' && out.handle === '@webdiet.com.br') delete out.handle; // a arroba é do tema; o app usa a do VivioMed
   if (type === 'cartao') out.slides = [];
   if (type === 'carrossel' && !out.capa.rodape) out.capa.rodape = 'Arraste para o lado';
   if (type === 'carrossel') out.slides.forEach((x) => { if (x.tipo === 'fonte') { if (!x.titulo) x.titulo = 'De onde vem *isso*'; if (!x.cta) x.cta = 'Salve e envie pra um colega'; if (!x.tag) x.tag = 'Fonte e limites'; } });
@@ -158,7 +163,7 @@ export function validate(type, spec, { fit = true } = {}) {
 
 export function summarize(type, spec) {
   if (type === 'texto') return `${TYPE_TITLES.texto} · "${plain(spec.text).slice(0, 80)}" · ${spec.mode === 'curve' ? 'curva' + (spec.auto ? ' automática' : '') : 'bloco'} · tema ${spec.theme}/${spec.variant} · ${spec.format}`;
-  const parts = [`${TYPE_TITLES[type]} · "${plain(spec.capa.headline)}"`, `layout ${spec.layout}`, `cor ${spec.swatch}`, spec.formato];
+  const parts = [`${TYPE_TITLES[type]} · "${plain(spec.capa.headline)}"`, `tema ${spec.tema || 'webdiet'}`, `layout ${spec.layout}`, `cor ${spec.swatch}`, spec.formato];
   if (type === 'carrossel') parts.push(`${spec.slides.length + 1} lâminas (capa + ${spec.slides.map((s) => s.tipo).join(', ')})`);
   parts.push(spec.foto ? 'com foto' : 'sem foto');
   return parts.join(' · ');

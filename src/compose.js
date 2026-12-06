@@ -88,11 +88,37 @@ export function autoCaption(type, spec, art, extra = {}) {
     link: art && art.url ? art.url : '',
     credito: spec.credito || '',
     cta: fonte && fonte.cta ? plain(fonte.cta) : 'Salve pra consultar e manda pra um colega',
-    hashtags: ['nutricao', 'nutricionista', 'nutricaoclinica', 'cienciadanutricao', 'endocrinologia', 'evidenciascientificas', 'webdiet'],
+    hashtags: ['nutricao', 'nutricionista', 'nutricaoclinica', 'cienciadanutricao', 'endocrinologia', 'evidenciascientificas', ...(spec.tema === 'viviomed' || spec.theme === 'viviomed' ? [] : ['webdiet'])],
     alt: `${spec.foto ? 'Foto de fundo' + (extra.fotoTitulo ? ': ' + extra.fotoTitulo : '') + '. ' : ''}Texto da capa: "${type === 'texto' ? plain(spec.text) : plain(spec.capa.headline)}".`,
     ...(extra.caption || {}),
   };
   return captionTemplate(f);
+}
+
+const VISUAL_LAYOUTS_FOTO = ['sobre', 'cartao', 'faixa'];
+const VISUAL_SWATCHES = ['grafite', 'lima', 'verde', 'claro'];
+const VISUAL_FORMATOS = ['post', 'story'];
+const VISUAL_MIOLOS = ['claro', 'escuro'];
+const VISUAL_TEXTO_FORMATS = ['story', 'post', 'square'];
+function hashStr(s) { let h = 5381; s = String(s || ''); for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return h; }
+/** Variação visual quando o modelo não escolheu: o mesmo post sempre sai igual (hash da manchete),
+ * mas posts diferentes variam — nunca o combo fixo sobre/grafite/claro/post. Só preenche o que falta;
+ * escolha explícita do modelo (ou do usuário) nunca é sobrescrita. Valores só os válidos no app. */
+export function varyVisual(type, spec, seedText) {
+  const h = hashStr(seedText || '');
+  const pick = (arr, k) => arr[(h >>> k) % arr.length];
+  if (type === 'texto') {
+    if (!spec.variant) spec.variant = pick(VISUAL_SWATCHES, 0);
+    if (!spec.layout) spec.layout = spec.foto ? pick(VISUAL_LAYOUTS_FOTO, 3) : 'limpo';
+    if (!spec.format) spec.format = pick(VISUAL_TEXTO_FORMATS, 5);
+  } else {
+    if (!spec.layout) spec.layout = spec.foto ? pick(VISUAL_LAYOUTS_FOTO, 3) : 'tipografico';
+    if (!spec.swatch) spec.swatch = pick(VISUAL_SWATCHES, 0);
+    if (!spec.formato) spec.formato = pick(VISUAL_FORMATOS, 5);
+    if (type === 'carrossel' && !spec.miolo) spec.miolo = pick(VISUAL_MIOLOS, 7);
+    if (!spec.textoModo) spec.textoModo = 'auto';
+  }
+  return spec;
 }
 
 /**
@@ -110,7 +136,8 @@ export async function createPost(input, ctx = {}) {
   // sem spec: rascunho pré-preenchido com o que dá para tirar do artigo; o modelo escreve o texto em pt-BR e chama de novo
   if (!input.spec || (typeof input.spec === 'object' && !Object.keys(input.spec).length)) {
     if (!art) return { status: 'erro', errors: ['informe "spec" ou "article" (DOI, PMID, URL ou o resultado de read_article)'] };
-    const draft = type === 'texto' ? { text: '', mode: 'block' } : {
+    const draft = type === 'texto' ? { text: '', mode: 'block', theme: input.tema || 'webdiet' } : {
+      tema: input.tema || 'webdiet',
       capa: { tag: art.etiqueta_capa, headline: '', sub: '' },
       ...(type === 'carrossel' ? { slides: [
         { tipo: 'texto', tag: 'O achado', titulo: '', corpo: '', foto: true },
@@ -119,11 +146,16 @@ export async function createPost(input, ctx = {}) {
         { tipo: 'fonte', tag: 'Fonte e limites', titulo: 'De onde vem *isso*', citacao: art.citacao, limites: [] },
       ] } : {}),
     };
-    return { status: 'precisa_texto', draft, article: art, limits: FIT,
-      next: 'Escreva em pt-BR, no tom WebDiet, os campos vazios do "draft" usando só os números de article.extraido / article.resumo (headline ≤ 12 palavras com *palavra-chave*; limites traduzidos de article.extraido.limitacoes_declaradas). Depois chame create_post de novo com { type, spec: draft preenchido, article: "<o mesmo id>" }.' };
+    const d = varyVisual(type, draft, art.titulo);
+    delete d.layout; // o layout fica para a segunda chamada, quando a foto já existe (ele depende dela)
+    return { status: 'precisa_texto', draft: d, article: art, limits: FIT,
+      next: 'Escreva em pt-BR, no tom WebDiet, os campos vazios do "draft" usando só os números de article.extraido / article.resumo (headline ≤ 12 palavras com *palavra-chave*; limites traduzidos de article.extraido.limitacoes_declaradas). Use o tema "' + (input.tema || 'webdiet') + '" no campo "tema" (carrossel/cartão) ou "theme" (texto). O visual do draft (variante, formato) já varia e o layout é escolhido junto com a foto; ajuste se quiser, mas não volte tudo para o padrão sobre/grafite/post. Depois chame create_post de novo com { type, tema: "' + (input.tema || 'webdiet') + '", spec: draft preenchido, article: "<o mesmo id>" }.' };
   }
   let spec = typeof input.spec === 'string' ? JSON.parse(input.spec) : JSON.parse(JSON.stringify(input.spec));
   if (spec.fotoUrl && !spec.foto) { spec.foto = spec.fotoUrl; delete spec.fotoUrl; }
+  // tema da marca escolhido pelo usuário (perguntado antes de gerar): manda no spec/link.
+  // No app o campo é "tema" no cartao/carrossel e "theme" no texto (spec.js aceita os dois).
+  if (input.tema) { if (type === 'texto') spec.theme = input.tema; else spec.tema = input.tema; }
 
   if (type !== 'texto') {
     spec.capa = spec.capa || {};
@@ -156,7 +188,8 @@ export async function createPost(input, ctx = {}) {
       else notes.push(`Nenhuma foto livre para "${q0}"; passe "photo_query" em inglês, mais concreta (ex.: "woman lifting dumbbells gym").`);
     } catch (e) { notes.push('busca de foto falhou: ' + e.message); }
   }
-  if (type !== 'texto' && !spec.layout) spec.layout = type === 'cartao' ? (spec.foto ? 'cartao' : 'tipografico') : (spec.foto ? 'sobre' : 'tipografico');
+  // visual: o que o modelo não escolheu varia por post (hash da manchete), em vez do combo fixo
+  varyVisual(type, spec, type === 'texto' ? plain(spec.text) : plain(spec.capa && spec.capa.headline));
 
   const v = validate(type, spec);
   if (!v.ok) return { status: 'erro', errors: v.errors, warnings: v.warnings, spec: v.spec || spec, photo: chosen, alternatives, notes,
