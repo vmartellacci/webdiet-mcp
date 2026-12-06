@@ -1,0 +1,15 @@
+# Render Blueprint (plano grátis): New + > Blueprint > escolha o repositório vmartellacci/webdiet-mcp > Apply.
+# O Render preenche RENDER_EXTERNAL_URL sozinho (links curtos /s/<id>.json funcionam sem configurar nada).
+services:
+  - type: web
+    name: webdiet-mcp
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: APP_URL
+        value: https://vmartellacci.github.io/texto-no-traco/
+      - key: MCP_KEY
+        sync: false   # opcional: o Render pede o valor; deixe vazio para servidor aberto
