@@ -1,0 +1,15 @@
+# Cloudflare Workers (plano grátis: 100 mil pedidos/dia). Deploy: npx wrangler login && npx wrangler deploy
+name = "webdiet-mcp"
+main = "worker/index.js"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+APP_URL = "https://vmartellacci.github.io/texto-no-traco/"
+# Chave de acesso (obrigatória no deploy dos testadores): npx wrangler secret put MCP_KEY
+# Limite por IP: RATE_PER_MIN (padrão 120 chamadas/min)
+
+# Links curtos: KV que guarda specs grandes (criado com: npx wrangler kv namespace create SPECS)
+[[kv_namespaces]]
+binding = "SPECS"
+id = "86daa009e7054272a3ddda00237c5d0f"

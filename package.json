@@ -1,0 +1,51 @@
+{
+  "name": "webdiet-mcp",
+  "version": "1.1.0",
+  "description": "Servidor MCP da WebDiet: qualquer IA (Claude, ChatGPT, Grok, Cursor…) cria posts no app WebDiet posts",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node bin/http.js",
+    "stdio": "node bin/stdio.js",
+    "check": "for f in src/*.js bin/*.js worker/*.js test/*.mjs; do node --check $f || exit 1; done && echo node --check ok",
+    "test": "node test/client-test.mjs",
+    "worker:dev": "npx -y wrangler@4 dev",
+    "worker:deploy": "npx -y wrangler@4 deploy",
+    "test:specurl": "node test/specurl-test.mjs"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "webdiet",
+    "instagram",
+    "nutricao"
+  ],
+  "author": "Victor Martellacci Maciel",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@cfworker/json-schema": "^4.1.8",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "express": "^5.3.0",
+    "puppeteer-core": "^26.0.0",
+    "zod": "^4.6.7"
+  },
+  "bin": {
+    "webdiet-mcp": "bin/stdio.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "bin",
+    "src",
+    "vendor",
+    "worker",
+    "wrangler.toml",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/vmartellacci/webdiet-mcp.git"
+  }
+}
