@@ -94,7 +94,9 @@ export async function handleInstagram(request, env, fetchImpl = fetch) {
       const longToken = long.access_token;
       // Pages do usuário → conta de negócio do Instagram de cada Page
       const accounts = await graphJson(fetchImpl, '/me/accounts', { fields: 'id,name,access_token', access_token: longToken });
+      const pageNames = [];
       for (const pg of (accounts.data || [])) {
+        pageNames.push(pg.name || pg.id);
         const detail = await graphJson(fetchImpl, '/' + pg.id, { fields: 'instagram_business_account', access_token: pg.access_token || longToken });
         const igId = detail && detail.instagram_business_account && detail.instagram_business_account.id;
         if (!igId) continue;
@@ -105,8 +107,12 @@ export async function handleInstagram(request, env, fetchImpl = fetch) {
           '<p>O Instagram da VivioMed foi conectado como <b>@' + esc(rec.username) + '</b>.</p>' +
           '<p>Já pode fechar esta aba e voltar ao app: os posts VivioMed poderão ser publicados automaticamente nessa conta.</p>');
       }
+      const found = pageNames.length
+        ? '<p><small>Páginas encontradas nessa conta: ' + pageNames.map(esc).join(', ') + ' (nenhuma com Instagram ligado).</small></p>'
+        : '<p><small>Nenhuma Página do Facebook foi encontrada nessa conta.</small></p>';
       return errPage('Instagram da VivioMed — nenhuma conta encontrada',
         '<p>Não achei nenhuma conta de negócio do Instagram ligada a uma Página do Facebook dessa conta.</p>' +
+        found +
         '<p>Antes de conectar: no Meta Business Suite, ligue a conta de negócio do Instagram da VivioMed a uma Página do Facebook. Depois volte ao app e toque em <b>Conectar Instagram</b> de novo.</p>', 200);
     } catch (e) {
       // Mostra o detalhe do erro do Graph (mensagem + código, nunca token) para

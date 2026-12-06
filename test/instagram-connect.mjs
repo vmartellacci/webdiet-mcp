@@ -143,6 +143,7 @@ let state;
   ok(r.status === 200, 'G1 sem IG na Page: 200 com página de erro');
   const t = await r.text();
   ok(/Página do Facebook/i.test(t), 'G2 sem IG na Page: explica que é preciso ligar a conta a uma Página do Facebook');
+  ok(t.includes('Páginas encontradas nessa conta: VivioMed'), 'G4 sem IG na Page: lista as Páginas encontradas (diagnóstico)');
   ok(await kv.get(IG_KEY) === null, 'G3 sem IG na Page: nada guardado no KV');
 }
 
