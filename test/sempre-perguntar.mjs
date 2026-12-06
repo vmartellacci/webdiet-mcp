@@ -6,9 +6,10 @@
 // Roda sem rede (só zod + compose com article em objeto + texto do prompt).
 //   node test/sempre-perguntar.mjs
 import assert from 'node:assert';
+import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { CREATE_POST_INPUT } from '../src/server.js';
-import { artigoCarrosselPrompt } from '../src/style.js';
+import { artigoCarrosselPrompt, styleGuide } from '../src/style.js';
 import { createPost } from '../src/compose.js';
 
 let n = 0; const ok = (c, m) => { assert(c, m); n++; };
@@ -90,6 +91,25 @@ ok(r.spec.tema === 'webdiet', 'explícito: tema webdiet pedido é respeitado');
   const p = artigoCarrosselPrompt({ tipo: 'texto', marca: 'viviomed' });
   ok(p.includes('uma frase curta com o achado'), 'prompt texto: spec é uma frase');
   ok(p.includes('type: "texto"'), 'prompt texto: create_post usa texto');
+}
+
+// 5. VivioMed já é o formato: o servidor diz à IA para NÃO pedir as regras da marca
+// (a identidade é aplicada pelo app) e para NUNCA tratar o post como WebDiet.
+// Foi assim que o Claude, ao ouvir "faça um post para o viviomed", perguntou se a
+// VivioMed usava o padrão WebDiet ou tinha identidade própria, em vez de gerar.
+{
+  const serverSrc = readFileSync(new URL('../src/server.js', import.meta.url), 'utf8');
+  ok(serverSrc.includes('VIVIOMED JÁ É O FORMATO'), 'server: instructions dizem VivioMed já é o formato');
+  ok(serverSrc.includes('NÃO pergunte as regras da marca'), 'server: instructions proíbem pedir regras da marca');
+  ok(serverSrc.includes('Nunca use @webdiet.com.br nem #webdiet num post VivioMed'), 'server: instructions proíbem marcas WebDiet no post VivioMed');
+  ok(serverSrc.includes('NENHUM formato é o padrão'), 'server: instructions dizem que nenhum formato é padrão');
+  const esquema = styleGuide('esquema');
+  ok(esquema.includes('padrão "viviomed"'), 'guia: esquema diz que o padrão é viviomed');
+  ok(!esquema.includes('padrão "webdiet"'), 'guia: esquema não diz mais que o padrão é webdiet');
+  ok(!esquema.includes('Pergunte ao usuário antes de gerar'), 'guia: esquema não manda mais perguntar o tema');
+  const p = artigoCarrosselPrompt({});
+  ok(p.includes('NÃO pergunte as regras da marca'), 'prompt: passo 0 proíbe pedir regras da marca');
+  ok(p.includes('Nunca use @webdiet.com.br nem #webdiet num post VivioMed'), 'prompt: passo 0 proíbe marcas WebDiet no post VivioMed');
 }
 
 console.log(`sempre-perguntar tests OK (${n} checks)`);

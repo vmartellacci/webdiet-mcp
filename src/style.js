@@ -39,7 +39,7 @@ export const SCHEMA_DOC = `# Esquema do spec (deep link: <app>#<tipo>?spec=<base
 ## carrossel e cartao (mesmo objeto; "cartao" = só a capa, sem slides)
 {
   "layout": "sobre" | "cartao" | "faixa" | "tipografico",   // padrão: carrossel "sobre", cartao "cartao"; sem foto: "tipografico"
-  "tema": "webdiet" | "viviomed",                           // padrão "webdiet"; "viviomed" é protegido por senha no app (o link pede a senha; sem ela, abre em WebDiet). Pergunte ao usuário antes de gerar; nunca assuma.
+  "tema": "webdiet" | "viviomed",                           // padrão "viviomed", sempre — só "webdiet" se o usuário pedir outro tema explicitamente. "viviomed" é protegido por senha no app (o link pede a senha; sem ela, abre em WebDiet). Não pergunte o tema.
   "swatch": "grafite" | "lima" | "verde" | "claro",         // padrão "grafite"
   "miolo": "claro" | "escuro",                               // só carrossel: papel claro (padrão) ou escuro
   "formato": "post" (1080×1350) | "story" (1080×1920),
@@ -85,7 +85,7 @@ Nunca repita o combo padrão (layout "sobre", swatch "grafite", miolo "claro", f
   "text": "a frase (≤ 220 em bloco, ≤ 120 na curva; em bloco, *palavra* = negrito e | = quebra de linha)",
   "mode": "block" | "curve",               // padrão "block"; "curve" sem "auto" = o usuário desenha a curva com o dedo
   "auto": true,                            // curva automática em volta do assunto da foto (contorno)
-  "theme": "webdiet" | "nanquim" | "viviomed",          // padrão "webdiet" (nanquim = Instagram pessoal do Victor; viviomed = tema protegido por senha no app)
+  "theme": "webdiet" | "nanquim" | "viviomed",          // padrão "viviomed" (nanquim = Instagram pessoal do Victor; viviomed = tema protegido por senha no app)
   "variant": "grafite" | "lima" | "verde" | "claro",
   "layout": "sobre" | "cartao" | "faixa" | "limpo",
   "format": "story" | "post" | "square",   // padrão "story"
@@ -161,7 +161,7 @@ ${fonte}
 
 Siga em ordem:
 
-0. PERGUNTE ANTES DE GERAR. O tema é VivioMed, sempre — só use outro tema se o usuário pedir explicitamente. Pergunte: qual tipo de post — carrossel científico, post com cartão ou texto no traço — e o visual — layout (Sobre a foto, Cartão, Faixa ou Tipográfico), variante (Grafite, Lima, Verde ou Claro) e formato (Post 1080×1350 ou Story 1080×1920; Quadrado 1080×1080 só no texto no traço). Só gere depois da resposta; nunca assuma o formato nem o mesmo visual. Se o usuário não escolher o visual, varie a cada post (nunca o combo padrão sobre/grafite/claro/post) — escolha de acordo com a foto e o conteúdo. ${marca ? `Tema escolhido pelo usuário: ${marca} — use-o no campo "tema" (carrossel/cartão) ou "theme" (texto) do spec e no parâmetro "tema" do create_post.` : 'Tema padrão: VivioMed — use "viviomed" no campo "tema" (carrossel/cartão) ou "theme" (texto) do spec e no parâmetro "tema" do create_post.'}
+0. PERGUNTE ANTES DE GERAR. O tema é VivioMed, sempre — só use outro tema se o usuário pedir explicitamente. Quando o tema é VivioMed, NÃO pergunte as regras da marca (cores, tom, hashtags) e NÃO descreva o post como WebDiet: a identidade VivioMed é aplicada pelo app; você só escreve o conteúdo com tema "viviomed". Nunca use @webdiet.com.br nem #webdiet num post VivioMed. Pergunte: qual tipo de post — carrossel científico, post com cartão ou texto no traço — e o visual — layout (Sobre a foto, Cartão, Faixa ou Tipográfico), variante (Grafite, Lima, Verde ou Claro) e formato (Post 1080×1350 ou Story 1080×1920; Quadrado 1080×1080 só no texto no traço). Só gere depois da resposta; nunca assuma o formato nem o mesmo visual. Se o usuário não escolher o visual, varie a cada post (nunca o combo padrão sobre/grafite/claro/post) — escolha de acordo com a foto e o conteúdo. ${marca ? `Tema escolhido pelo usuário: ${marca} — use-o no campo "tema" (carrossel/cartão) ou "theme" (texto) do spec e no parâmetro "tema" do create_post.` : 'Tema padrão: VivioMed — use "viviomed" no campo "tema" (carrossel/cartão) ou "theme" (texto) do spec e no parâmetro "tema" do create_post.'}
 1. REGRAS. Chame webdiet_style_guide uma vez e siga marca, estilo, regras de texto, esquema e limites de tamanho.
 2. ARTIGO. ${artigo ? 'Chame read_article com esse identificador (ou com o texto colado / do PDF em "text").' : 'Chame search_articles(query em inglês, since_months 6, n 8). Mostre as 3 melhores opções (título, revista, data, desenho) e escolha a de desenho mais forte e mais recente, ou deixe o usuário escolher. Depois chame read_article com o DOI ou PMID.'} Se o artigo for fraco (revisão narrativa, estudo animal, protocolo sem resultados), avise e sugira outro.
 3. FATOS. Use só o que veio em read_article: extraido.n, duracao, resultados_com_numeros, limitacoes_declaradas, resumo e texto_completo. Traduza para pt-BR sem mudar nenhum valor (vírgula decimal, sinal −). Se faltar um número, não invente: deixe de fora.
