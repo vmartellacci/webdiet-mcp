@@ -59,7 +59,7 @@ let state;
   const r = await handleInstagram(req('/instagram/connect'), env(kv));
   ok(r.status === 302, 'B1 connect: redirect 302');
   const loc = r.headers.get('Location');
-  ok(loc.startsWith('https://graph.facebook.com/v21.0/dialog/oauth?'), 'B2 connect: diálogo OAuth do Facebook');
+  ok(loc.startsWith('https://www.facebook.com/v21.0/dialog/oauth?'), 'B2 connect: diálogo OAuth do Facebook (www, não graph)');
   const u = new URL(loc);
   ok(u.searchParams.get('client_id') === '123456789', 'B3 connect: client_id é o App ID');
   ok(u.searchParams.get('redirect_uri') === 'https://webdiet-mcp.vmartellacci.workers.dev/instagram/callback', 'B4 connect: redirect_uri é o callback do Worker');

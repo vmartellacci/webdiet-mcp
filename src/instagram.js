@@ -18,6 +18,9 @@ export const IG_STATE_PREFIX = 'instagram:state:';
 export const IG_STATE_TTL = 10 * 60; // 10 min
 export const IG_SCOPES = 'instagram_basic,instagram_content_publish,pages_read_engagement,pages_show_list';
 const GRAPH = 'https://graph.facebook.com/v21.0';
+// O diálogo OAuth mora em www.facebook.com — em graph.facebook.com o caminho
+// /dialog/oauth é lido como um objeto "dialog" e a API devolve erro (code 100).
+const DIALOG = 'https://www.facebook.com/v21.0';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const page = (title, body) => new Response(
@@ -29,7 +32,7 @@ const errPage = (title, body, status = 400) => { const r = page(title, body); re
 const corsJson = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } });
 
 export function connectUrl({ appId, redirectUri, state }) {
-  return GRAPH + '/dialog/oauth?' + new URLSearchParams({
+  return DIALOG + '/dialog/oauth?' + new URLSearchParams({
     client_id: appId, redirect_uri: redirectUri, scope: IG_SCOPES, response_type: 'code', state,
   }).toString();
 }
