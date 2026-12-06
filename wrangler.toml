@@ -17,15 +17,9 @@ META_APP_ID = ""
 binding = "SPECS"
 id = "86daa009e7054272a3ddda00237c5d0f"
 
-# Conexão Instagram da VivioMed: guarda o token longo e os states anti-CSRF
+# Conexão Instagram da VivioMed: guarda o token longo, os states anti-CSRF
+# e as imagens do publish (chave instagram:media:<id>)
 # (criado com: npx wrangler kv namespace create IG_TOKENS)
 [[kv_namespaces]]
 binding = "IG_TOKENS"
-id = "REPLACE_WITH_CREATED_NAMESPACE_ID"
-
-# Publicação no Instagram: as imagens do post vão para este bucket e são
-# servidas em /instagram/media/<id> (o Graph API exige image_url pública).
-# Criar antes do deploy: npx wrangler r2 bucket create ig-media
-[[r2_buckets]]
-binding = "IG_MEDIA"
-bucket_name = "ig-media"
+id = "6a26bb9a9a5e409187ddaa623841a56c"

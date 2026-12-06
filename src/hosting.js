@@ -15,12 +15,40 @@ export async function diskStore(dir) {
   await fs.mkdir(dir, { recursive: true });
   return {
     async put(id, json) { await fs.writeFile(path.join(dir, id + '.json'), json); },
-    async get(id) { if (!/^[a-f0-9]{8,64}$/.test(id)) return null; try { return await fs.readFile(path.join(dir, id + '.json'), 'utf8'); } catch (e) { return null; } },
+    async get(id) { if (!/^([a-f0-9]{8,64}|ultimo-tipo-post)$/.test(id)) return null; try { return await fs.readFile(path.join(dir, id + '.json'), 'utf8'); } catch (e) { return null; } },
   };
 }
 /** Loja KV no Cloudflare Worker (binding opcional SPECS). */
 export function kvStore(kv) {
   return { put: (id, json) => kv.put(id, json, { expirationTtl: 60 * 60 * 24 * 180 }), get: (id) => kv.get(id) };
+}
+
+// Intercalação do tipo de post: o feed não pode repetir o mesmo tipo duas
+// vezes seguidas (só carrossel, só cartão ou só texto). A rotação é fixa —
+// carrossel → cartao → texto → carrossel — e o servidor SUGERE o próximo
+// tipo quando pergunta o formato; se o usuário escolher outro, respeite.
+export const ROTACAO_TIPOS = ['carrossel', 'cartao', 'texto'];
+export const LAST_TYPE_KEY = 'ultimo-tipo-post';
+/** Próximo tipo na rotação (null sem histórico ou com valor inválido). */
+export function proximoTipo(ultimo) {
+  if (!ultimo) return null;
+  const i = ROTACAO_TIPOS.indexOf(ultimo);
+  return i < 0 ? null : ROTACAO_TIPOS[(i + 1) % ROTACAO_TIPOS.length];
+}
+/** Registra o tipo do último post gerado/publicado (nunca quebra o fluxo). */
+export async function recordLastType(store, type) {
+  if (!store || !ROTACAO_TIPOS.includes(type)) return;
+  try { await store.put(LAST_TYPE_KEY, JSON.stringify({ tipo: type, at: new Date().toISOString() })); } catch (e) {}
+}
+/** Lê o tipo do último post gerado/publicado (null sem histórico). */
+export async function readLastType(store) {
+  if (!store) return null;
+  try {
+    const raw = await store.get(LAST_TYPE_KEY);
+    if (!raw) return null;
+    const j = JSON.parse(raw);
+    return ROTACAO_TIPOS.includes(j.tipo) ? j.tipo : null;
+  } catch (e) { return null; }
 }
 
 async function gist(json, token) {

@@ -7,6 +7,7 @@ import { buildLink, DEFAULT_APP_URL } from './link.js';
 import { searchPhotos } from './photos.js';
 import { searchArticles, readArticle } from './articles.js';
 import { createPost } from './compose.js';
+import { readLastType, proximoTipo } from './hosting.js';
 import { styleGuide, captionTemplate, artigoCarrosselPrompt, SCHEMA_DOC, EXAMPLE_GLP1 } from './style.js';
 
 export const VERSION = '1.1.0';
@@ -28,6 +29,12 @@ const RO = { readOnlyHint: true, destructiveHint: false, idempotentHint: true };
 const text = (t) => ({ type: 'text', text: t });
 const asJson = (o) => JSON.stringify(o, null, 1);
 
+/** Último tipo de post + sugestão do próximo na rotação (para a ferramenta MCP). */
+export async function ultimoTipoPost(store) {
+  const ultimo = await readLastType(store);
+  return { ultimo_tipo: ultimo, sugestao: proximoTipo(ultimo), tem_historico: !!ultimo };
+}
+
 /**
  * createServer({ appUrl, renderer, store, publicUrl, githubToken, linkMax, jsonSchemaValidator })
  *  renderer: async (type, spec, { format, imageType, maxWidth, checkFit }) => [{ mime, data, width, height, info }]  (só onde há Chromium)
@@ -39,7 +46,7 @@ export function createServer(opts = {}) {
   const server = new McpServer(
     { name: 'webdiet-posts', title: 'WebDiet posts', version: VERSION, websiteUrl: 'https://github.com/vmartellacci/webdiet-mcp' },
     {
-      instructions: 'Transforma artigos científicos (nutrição, endocrinologia) em posts de Instagram já no design do app WebDiet posts. O TEMA É VIVIOMED, SEMPRE — só use outro tema (WebDiet) se o usuário pedir explicitamente. Antes de gerar qualquer post, pergunte ao usuário o tipo de post (carrossel científico, post com cartão ou texto no traço) e o visual — layout (Sobre a foto, Cartão, Faixa ou Tipográfico), variante (Grafite, Lima, Verde ou Claro) e formato (Post 1080×1350 ou Story 1080×1920; Quadrado só no texto no traço); só gere depois da resposta — nunca assuma o formato nem o mesmo visual. Se o usuário não escolher o visual, varie a cada post (o servidor varia sozinho quando o spec não traz o visual). Fluxo: search_articles ou read_article → escreva o spec em pt-BR com webdiet_style_guide (com "tema"/"theme" = "viviomed", só outro se o usuário pedir) → create_post com o parâmetro "tema" (escolhe a foto, confere tamanho e números, devolve link + legenda). VIVIOMED JÁ É O FORMATO: quando o tema é VivioMed, NÃO pergunte as regras da marca (cores, tom, hashtags) e NÃO descreva o post como WebDiet — a identidade VivioMed (cores, fontes, logo) é aplicada pelo app, sozinha, a partir do tema; você só escreve o conteúdo e passa "tema": "viviomed" no spec e no create_post. Nunca use @webdiet.com.br nem #webdiet num post VivioMed. NENHUM formato é o padrão — nunca chame o carrossel de padrão nem o assuma. Só números do artigo. Nada é publicado: o link abre o app para revisão humana.',
+      instructions: 'Transforma artigos científicos (nutrição, endocrinologia) em posts de Instagram já no design do app WebDiet posts. O TEMA É VIVIOMED, SEMPRE — só use outro tema (WebDiet) se o usuário pedir explicitamente. Antes de gerar qualquer post, pergunte ao usuário o tipo de post (carrossel científico, post com cartão ou texto no traço) e o visual — layout (Sobre a foto, Cartão, Faixa ou Tipográfico), variante (Grafite, Lima, Verde ou Claro) e formato (Post 1080×1350 ou Story 1080×1920; Quadrado só no texto no traço); só gere depois da resposta — nunca assuma o formato nem o mesmo visual. INTERCALE O TIPO: antes de perguntar o formato, consulte ultimo_tipo_post e SUGIRA um tipo diferente do último (rotação carrossel → cartão → texto → carrossel) — nunca o mesmo tipo duas vezes seguidas; se o usuário escolher outro, respeite; se não escolher, use a sugestão. Se o usuário não escolher o visual, varie a cada post (o servidor varia sozinho quando o spec não traz o visual). Fluxo: search_articles ou read_article → escreva o spec em pt-BR com webdiet_style_guide (com "tema"/"theme" = "viviomed", só outro se o usuário pedir) → create_post com o parâmetro "tema" (escolhe a foto, confere tamanho e números, devolve link + legenda). VIVIOMED JÁ É O FORMATO: quando o tema é VivioMed, NÃO pergunte as regras da marca (cores, tom, hashtags) e NÃO descreva o post como WebDiet — a identidade VivioMed (cores, fontes, logo) é aplicada pelo app, sozinha, a partir do tema; você só escreve o conteúdo e passa "tema": "viviomed" no spec e no create_post. Nunca use @webdiet.com.br nem #webdiet num post VivioMed. NENHUM formato é o padrão — nunca chame o carrossel de padrão nem o assuma. Só números do artigo. Nada é publicado: o link abre o app para revisão humana.',
       ...(opts.jsonSchemaValidator ? { jsonSchemaValidator: opts.jsonSchemaValidator } : {}),
     },
   );
@@ -50,6 +57,19 @@ export function createServer(opts = {}) {
     inputSchema: { section: z.enum(['tudo', 'marca', 'estilo', 'texto', 'esquema', 'exemplo']).optional().describe('Parte do guia; padrão "tudo"') },
     annotations: { title: 'Guia de estilo WebDiet', ...RO, openWorldHint: false },
   }, async ({ section }) => ({ content: [text(styleGuide(section || 'tudo'))] }));
+
+  server.registerTool('ultimo_tipo_post', {
+    title: 'Último tipo de post (intercalar o feed)',
+    description: 'Diz qual foi o tipo do último post gerado/publicado (carrossel, cartao ou texto) e sugere o próximo na rotação carrossel → cartao → texto → carrossel. Consulte ANTES de perguntar o formato e SUGIRA um tipo diferente do último — nunca o mesmo duas vezes seguidas; se o usuário escolher outro tipo, respeite; se não escolher, use a sugestão. Sem histórico, sugere variar.',
+    inputSchema: {},
+    annotations: { title: 'Último tipo de post', ...RO, openWorldHint: false },
+  }, async () => {
+    const s = await ultimoTipoPost(ctx.store);
+    const txt = s.tem_historico
+      ? `Último post: ${s.ultimo_tipo}. Sugestão para o próximo: ${s.sugestao} (rotação carrossel → cartao → texto → carrossel — nunca repita o mesmo tipo duas vezes seguidas). Se o usuário escolher outro tipo, respeite; se não escolher, use a sugestão.`
+      : 'Ainda não há histórico de post gerado. Sugestão: varie o tipo (carrossel, cartão ou texto) e não repita o mesmo duas vezes seguidas.';
+    return { content: [text(txt)], structuredContent: s };
+  });
 
   server.registerTool('search_articles', {
     title: 'Buscar artigos científicos',

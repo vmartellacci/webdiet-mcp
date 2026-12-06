@@ -5,7 +5,7 @@ import { buildLink, buildSpecUrlLink } from './link.js';
 import { searchPhotos, scoreAudience } from './photos.js';
 import { readArticle, numbersIn } from './articles.js';
 import { captionTemplate } from './style.js';
-import { hostSpec, DEFAULT_LINK_MAX } from './hosting.js';
+import { hostSpec, recordLastType, DEFAULT_LINK_MAX } from './hosting.js';
 
 const plain = (t) => String(t || '').replace(/[*|]/g, '').trim();
 const STOP = new Set('a an the of in on for and or with without to by from among versus vs during after before effect effects impact association associations randomized randomised controlled trial study systematic review meta analysis cohort adults patients participants people individuals risk using based among older young'.split(' '));
@@ -257,6 +257,8 @@ export async function createPost(input, ctx = {}) {
     else warnings.push(`Link com ${link.length} caracteres (acima de ${max}): funciona no navegador, mas alguns apps de chat cortam links longos. Para encurtar, rode o servidor com PUBLIC_URL (ou GITHUB_TOKEN para gist).${h && h.erro ? ' Erro: ' + h.erro : ''}`);
   }
   const caption = autoCaption(type, v.spec, art, { fotoTitulo: chosen && chosen.titulo, caption: input.caption });
+  // Intercalação do feed: registra o tipo deste post para o próximo sugerir outro.
+  await recordLastType(ctx.store, type);
   return { status: 'ok', type, title: TYPE_TITLES[type], link, link_via: via, link_length: link.length, summary: summarize(type, v.spec), warnings, notes, photo: chosen, alternatives, caption, spec: v.spec, render,
     article: art ? { titulo: art.titulo, citacao: art.citacao, desenho: art.desenho, url: art.url } : null };
 }

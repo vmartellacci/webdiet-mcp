@@ -10,7 +10,10 @@
 // resposta expõe valores de token. Erros em pt-BR.
 // handleInstagram devolve null para paths fora de /instagram/* (o Worker segue
 // para as rotas normais, sem mudar o comportamento do MCP).
+import { kvStore, recordLastType } from './hosting.js';
+
 export const IG_KEY = 'instagram:viviomed';
+export const IG_MEDIA_PREFIX = 'instagram:media:'; // imagens do publish, no mesmo KV IG_TOKENS
 export const IG_STATE_PREFIX = 'instagram:state:';
 export const IG_STATE_TTL = 10 * 60; // 10 min
 export const IG_SCOPES = 'instagram_basic,instagram_content_publish,pages_read_engagement,pages_show_list';
@@ -145,12 +148,14 @@ export async function handleInstagram(request, env, fetchImpl = fetch) {
   if (url.pathname === '/instagram/publish' && request.method === 'POST') {
     // Publicar (só com o toque do Victor no app, depois de revisar): imagens em
     // multipart (campo "images", até 10) + legenda (campo "caption"). O Graph API
-    // exige image_url pública: as imagens vão para o R2 e são servidas em
-    // /instagram/media/<id>. Imagem única → IMAGE; várias → CAROUSEL com filhos.
-    const raw = kv ? await kv.get(IG_KEY) : null;
+    // exige image_url pública: as imagens vão para o KV IG_TOKENS (chave
+    // instagram:media:<id>) e são servidas em /instagram/media/<id>.
+    // (Antes era R2; o R2 não está habilitado na conta e habilitar exige passo
+    // no dashboard — o KV já existe e serve binário até 25 MB por valor.)
+    if (!kv) return corsJson({ error: 'O servidor ainda não está configurado para guardar as imagens da publicação. Fale com quem cuida do servidor.' }, 500);
+    const raw = await kv.get(IG_KEY);
     let rec = null; try { rec = raw && JSON.parse(raw); } catch (e) {}
     if (!rec || !rec.token || !rec.ig_user_id) return corsJson({ error: 'Instagram não conectado. Conecte a conta da VivioMed na tela Conectar Instagram antes de publicar.' }, 400);
-    if (!env.IG_MEDIA) return corsJson({ error: 'O servidor ainda não está configurado para guardar as imagens da publicação. Fale com quem cuida do servidor.' }, 500);
     let fd; try { fd = await request.formData(); } catch (e) { return corsJson({ error: 'Não consegui ler as imagens do post. Tente de novo.' }, 400); }
     const caption = String(fd.get('caption') || '');
     const files = fd.getAll('images').filter((f) => f && typeof f.arrayBuffer === 'function' && f.size > 0);
@@ -160,7 +165,7 @@ export async function handleInstagram(request, env, fetchImpl = fetch) {
       const urls = [];
       for (const f of files) {
         const id = crypto.randomUUID();
-        await env.IG_MEDIA.put(id, await f.arrayBuffer(), { httpMetadata: { contentType: f.type || 'image/png' } });
+        await kv.put(IG_MEDIA_PREFIX + id, await f.arrayBuffer(), { expirationTtl: 60 * 60 * 24 * 180, metadata: { contentType: f.type || 'image/png' } });
         urls.push(origin + '/instagram/media/' + id);
       }
       const token = rec.token, ig = rec.ig_user_id;
@@ -184,6 +189,8 @@ export async function handleInstagram(request, env, fetchImpl = fetch) {
       if (!pub.id) throw new Error('sem media_id');
       let postUrl = null;
       try { const m = await graphJson(fetchImpl, '/' + pub.id, { fields: 'permalink', access_token: token }); postUrl = m.permalink || null; } catch (e) {}
+      // Intercalação do feed: o tipo publicado vira o "último" para o próximo post.
+      await recordLastType(env.SPECS ? kvStore(env.SPECS) : null, String(fd.get('type') || ''));
       return corsJson({ post_url: postUrl, media_id: pub.id });
     } catch (e) {
       return corsJson({ error: 'Não foi possível publicar no Instagram agora. Confira a conexão e tente de novo.' }, 502);
@@ -192,11 +199,10 @@ export async function handleInstagram(request, env, fetchImpl = fetch) {
 
   const mm = url.pathname.match(/^\/instagram\/media\/([A-Za-z0-9_-]+)$/);
   if (mm && request.method === 'GET') { // imagem guardada para o publish (URL pública que o Graph API lê)
-    if (!env.IG_MEDIA) return corsJson({ error: 'mídia não encontrada' }, 404);
-    const obj = await env.IG_MEDIA.get(mm[1]);
-    if (!obj) return corsJson({ error: 'mídia não encontrada' }, 404);
-    const buf = obj.arrayBuffer ? await obj.arrayBuffer() : obj.body;
-    return new Response(buf, { headers: { 'Content-Type': (obj.httpMetadata && obj.httpMetadata.contentType) || 'image/png', 'Cache-Control': 'public, max-age=31536000, immutable', 'Access-Control-Allow-Origin': '*' } });
+    if (!kv) return corsJson({ error: 'mídia não encontrada' }, 404);
+    const { value, metadata } = await kv.getWithMetadata(IG_MEDIA_PREFIX + mm[1], 'arrayBuffer');
+    if (!value) return corsJson({ error: 'mídia não encontrada' }, 404);
+    return new Response(value, { headers: { 'Content-Type': (metadata && metadata.contentType) || 'image/png', 'Cache-Control': 'public, max-age=31536000, immutable', 'Access-Control-Allow-Origin': '*' } });
   }
 
   return corsJson({ error: 'rota do Instagram não encontrada' }, 404);
