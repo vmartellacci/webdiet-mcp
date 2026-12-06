@@ -1,0 +1,92 @@
+{
+  "swatch": "grafite",
+  "miolo": "claro",
+  "handle": "@webdiet.com.br",
+  "capa": {
+    "headline": "Tirzepatida emagrece. O *treino de força* protege o que fica",
+    "sub": "Ensaio clínico com 120 adultos, 40 semanas",
+    "rodape": "Arraste para o lado"
+  },
+  "slides": [
+    {
+      "tipo": "texto",
+      "tag": "O achado",
+      "titulo": "Mesma perda de peso. *Menos* massa magra perdida",
+      "corpo": "120 adultos com obesidade usaram tirzepatida por 40 semanas. Metade também fez treino de resistência três vezes por semana.\n\nO peso caiu igual nos dois grupos: *−22,6 kg* só com a medicação e *−22,3 kg* com treino. A diferença apareceu no que saiu junto com a gordura.",
+      "foto": true
+    },
+    {
+      "tipo": "dado",
+      "tag": "Os números",
+      "numero": "1,09 kg",
+      "rotulo": "de tecido magro a mais preservado com o treino",
+      "barras": [
+        {
+          "rotulo": "Só tirzepatida",
+          "valor": 4.67,
+          "texto": "−4,67 kg"
+        },
+        {
+          "rotulo": "Tirzepatida + treino",
+          "valor": 3.57,
+          "texto": "−3,57 kg",
+          "destaque": true
+        }
+      ],
+      "corpo": "Perda de tecido magro total (DXA). Diferença de 1,09 kg, IC 95% 0,43 a 1,75; P < 0,001."
+    },
+    {
+      "tipo": "dado",
+      "tag": "Força",
+      "numero": "+4,7 kg",
+      "rotulo": "no supino com treino. Sem treino, *−4,1 kg*",
+      "tabela": {
+        "cols": [
+          "Só medicação",
+          "Com treino"
+        ],
+        "linhas": [
+          [
+            "Supino",
+            "−4,1 kg",
+            "+4,7 kg"
+          ],
+          [
+            "Puxada",
+            "−4,4 kg",
+            "+8,6 kg"
+          ],
+          [
+            "Extensão de joelho",
+            "−4,4 kg",
+            "+5,9 kg"
+          ]
+        ]
+      },
+      "corpo": "O grupo do treino ganhou força mesmo emagrecendo 22 kg."
+    },
+    {
+      "tipo": "lista",
+      "tag": "Na prática",
+      "titulo": "O que levar pro *consultório*",
+      "itens": [
+        "Combine treino de resistência com o GLP-1 desde o início do tratamento.",
+        "No estudo foram 3 sessões por semana, com 91% de adesão.",
+        "Acompanhe força e função, não só o peso: a balança igualou os grupos.",
+        "Proteína não foi testada aqui. Todos só foram orientados a manter a ingestão."
+      ]
+    },
+    {
+      "tipo": "fonte",
+      "tag": "Fonte e limites",
+      "titulo": "De onde vem *isso*",
+      "limites": [
+        "A DXA mede tecido magro, não só músculo.",
+        "Estudo aberto, sem placebo e sem braço sem medicação.",
+        "Adultos sedentários, sem diabetes: pode não valer para todos.",
+        "Treino supervisionado em centro ainda é difícil na rotina."
+      ],
+      "cta": "Salve e envie pra um colega"
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "capa": {
+    "headline": "Ultraprocessado não é *tudo igual* para o diabetes",
+    "sub": "Revisão de 6 coortes com 635.332 adultos + análise de 52.201 dinamarqueses"
+  },
+  "slides": [
+    {
+      "tipo": "texto",
+      "tag": "O achado",
+      "titulo": "Cada subtipo aponta para *um lado*",
+      "corpo": "A revisão reuniu 6 coortes com 635.332 adultos sem diabetes, acompanhados de 6 a 26,1 anos.\n\nPratos prontos, produtos à base de carne e bebidas açucaradas ou adoçadas se associaram a *mais* diabetes tipo 2. Laticínios ultraprocessados e doces e snacks, em geral, a *menos*.",
+      "foto": true
+    },
+    {
+      "tipo": "dado",
+      "tag": "A cada 50 g/dia",
+      "numero": "+24%",
+      "rotulo": "de risco com carne processada (HR 1,24)",
+      "barras": [
+        {
+          "rotulo": "Carne processada",
+          "valor": 24,
+          "texto": "+24%",
+          "destaque": true
+        },
+        {
+          "rotulo": "Carne vermelha",
+          "valor": 15,
+          "texto": "+15%"
+        },
+        {
+          "rotulo": "Grãos refinados",
+          "valor": 6,
+          "texto": "+6%"
+        }
+      ],
+      "corpo": "52.201 adultos dinamarqueses. Bebidas açucaradas: +4%. Vegetais: *−4%* (HR 0,96)."
+    },
+    {
+      "tipo": "dado",
+      "tag": "O teste",
+      "numero": "+14%",
+      "rotulo": "de risco num grupo fictício que mistura até *vegetais*",
+      "corpo": "Os autores somaram carne processada, carne vermelha, bebidas açucaradas, grãos refinados e vegetais num \"terrível cinco\". Maior vs. menor quartil: HR 1,14 (IC 95% 1,05 a 1,23).\n\nUm rótulo só pode esconder quem protege e quem prejudica."
+    },
+    {
+      "tipo": "lista",
+      "tag": "Na prática",
+      "titulo": "O que levar pro *consultório*",
+      "itens": [
+        "Pergunte qual ultraprocessado: carne processada e bebida açucarada pesam mais.",
+        "Laticínios ultraprocessados não se comportaram como vilões nestas coortes.",
+        "Oriente por alimento e quantidade, não só pela categoria NOVA.",
+        "São estudos observacionais: mostram associação, não provam causa."
+      ]
+    },
+    {
+      "tipo": "fonte",
+      "limites": [
+        "Sem meta-análise: as 6 coortes não foram combinadas.",
+        "Risco de viés moderado a alto em todos os estudos.",
+        "A definição de cada subtipo variou entre as coortes.",
+        "Consumo autorrelatado, sujeito a erro de medida."
+      ]
+    }
+  ]
+}
