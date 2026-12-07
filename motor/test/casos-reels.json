@@ -1,0 +1,73 @@
+[
+ {
+  "nome": "reels-viviomed",
+  "type": "reels",
+  "frames": [
+   0.2,
+   1.5,
+   4.6,
+   6.2,
+   9.3,
+   13.4,
+   16.2,
+   18.0,
+   19.5
+  ],
+  "spec": {
+   "tema": "viviomed",
+   "handle": "@vivio.med",
+   "cenas": [
+    {
+     "tipo": "capa",
+     "tag": "Estudo · TRIUMPH-5",
+     "headline": "Retatrutida perdeu *mais peso* que a tirzepatida",
+     "sub": "Primeira comparação direta entre as duas, em 80 semanas.",
+     "foto": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/47/Insulin_pen_in_I-Port_Advance.jpg/1920px-Insulin_pen_in_I-Port_Advance.jpg",
+     "credito": "Foto: Vasmar1 / Wikimedia Commons, CC BY-SA 4.0"
+    },
+    {
+     "tipo": "barras",
+     "tag": "80 semanas · 863 pessoas",
+     "titulo": "Perda média de peso",
+     "barras": [
+      {
+       "rotulo": "Retatrutida",
+       "valor": 25.7,
+       "texto": "25,7%",
+       "destaque": true
+      },
+      {
+       "rotulo": "Tirzepatida",
+       "valor": 20.3,
+       "texto": "20,3%"
+      }
+     ],
+     "nota": "Sem diabetes: 28,9% contra 23,5%. Com diabetes: 22,8% contra 17,3%.",
+     "foto": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/32/Disposable_Pipette_Tips_in_Laboratory_Tip_Boxes.jpg/1920px-Disposable_Pipette_Tips_in_Laboratory_Tip_Boxes.jpg",
+     "credito": "Foto: Gannu03 / Wikimedia Commons, CC BY-SA 4.0"
+    },
+    {
+     "tipo": "numero",
+     "tag": "O custo",
+     "numero": "7,9%",
+     "texto": "pararam por efeito colateral com retatrutida. Com tirzepatida, *3,9%*.",
+     "foto": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e1/Middle-aged_female_doctor_talking_to_a_patient_during_a_video_consultation_at_home_in_a_cozy_setting.jpg/1920px-Middle-aged_female_doctor_talking_to_a_patient_during_a_video_consultation_at_home_in_a_cozy_setting.jpg",
+     "credito": "Foto: Shixart1985 / Wikimedia Commons, CC BY 2.0",
+     "ajusteY": -10
+    },
+    {
+     "tipo": "texto",
+     "tag": "Com calma",
+     "headline": "É resultado da empresa, *ainda sem artigo*.",
+     "texto": "A retatrutida não está aprovada em nenhum país. Pedido nos Estados Unidos até março de 2027."
+    },
+    {
+     "tipo": "fim",
+     "headline": "Mais perda de peso. *Mais abandono* também.",
+     "texto": "O artigo completo vai mostrar o resto.",
+     "fonte": "Fonte: Eli Lilly, TRIUMPH-5, 7 dez 2026"
+    }
+   ]
+  }
+ }
+]

@@ -85,6 +85,33 @@ ok((await call({ path: '/render', method: 'POST', headers: { Origin: 'https://si
 ok((await call({ path: '/render', method: 'POST', headers: { 'Content-Type': 'text/plain' } }, '{"type":"cartao","spec":{}}')).s === 415, 'POST sem JSON → 415');
 ok((await call({ path: '/render', method: 'POST', headers: { 'Content-Type': 'application/json' } }, '{"type":"x"}')).s === 400, 'pedido inválido → 400');
 ok((await call({ path: '/render', method: 'POST', headers: { 'Content-Type': 'application/json' } }, '{"type":"cartao","spec":{}}')).s === 200, 'pedido válido → 200');
+// v1.2 · Reels e marca privada
+{
+  const { validateJob, validateReels } = await import('../src/schema.js');
+  const { fotoUrlOk } = await import('../src/reels.js');
+  const { loadMarca } = await import('../src/marca.js');
+  const capa = { tipo: 'capa', headline: 'Gancho *forte*', foto: 'https://upload.wikimedia.org/x.jpg', credito: 'Foto: A / Wikimedia Commons, CC BY 2.0' };
+  ok(validateJob({ type: 'reels', spec: { tema: 'viviomed', cenas: [capa, { tipo: 'fim', fonte: 'Fonte: X' }] } }).ok, 'reels válido');
+  ok(validateReels({ tema: 'viviomed', cenas: [capa] }).spec.handle === '@vivio.med', 'reels: handle padrão @vivio.med');
+  ok(!validateJob({ type: 'reels', spec: { tema: 'viviomed', cenas: [capa, { tipo: 'fim' }, { tipo: 'texto', headline: 'x' }] } }).ok, 'reels: "fim" fora do fim → recusa');
+  ok(!validateJob({ type: 'reels', spec: { tema: 'viviomed', cenas: [capa, { tipo: 'barras', titulo: 't', barras: [{ rotulo: 'a', valor: 1, destaque: true }, { rotulo: 'b', valor: 2, destaque: true }] }] } }).ok, 'reels: duas barras em destaque → recusa');
+  ok(!validateJob({ type: 'reels', spec: { tema: 'viviomed', cenas: [capa] }, frames: [99] }).ok, 'reels: quadro fora do vídeo → recusa');
+  for (const u of ['http://upload.wikimedia.org/x.jpg', 'https://127.0.0.1/x.jpg', 'https://10.0.0.5/x.jpg', 'https://192.168.1.10/x.jpg', 'https://172.20.0.1/x.jpg', 'https://169.254.169.254/x', 'https://[::1]/x.jpg', 'https://pc.local/x.jpg', 'https://user:pw@site.com/x.jpg', 'file:///C:/x.jpg']) ok(!fotoUrlOk(u), 'foto recusada: ' + u);
+  ok(fotoUrlOk('https://upload.wikimedia.org/wikipedia/commons/a/a1/x.jpg'), 'foto pública aceita');
+  const base = { stateDir: tmp, engineId: 'pessoal', engine: { protegido: false } };
+  ok(!loadMarca(base).ok, 'motor pessoal NUNCA carrega a marca VivioMed');
+  const md = path.join(tmp, 'marca-teste'); fs.mkdirSync(md, { recursive: true });
+  ok(!loadMarca({ stateDir: tmp, marcaDir: md, engineId: 'viviomed', engine: { protegido: true } }).ok, 'marca ausente → Reels desligado (sem quebrar o motor)');
+  fs.writeFileSync(path.join(md, 'manifest.json'), JSON.stringify({ motor: 'pessoal', arquivos: {} }));
+  ok(/outro motor/.test(loadMarca({ stateDir: tmp, marcaDir: md, engineId: 'viviomed', engine: { protegido: true } }).motivo), 'pacote da marca de outro motor → recusa');
+  fs.writeFileSync(path.join(md, 'tokens.json'), '{}');
+  const crypto = await import('node:crypto'); const { MARCA_ARQUIVOS } = await import('../src/marca.js'); const arq = {};
+  for (const f of MARCA_ARQUIVOS) { fs.writeFileSync(path.join(md, f), 'x' + f); arq[f] = crypto.createHash('sha256').update('x' + f).digest('hex'); }
+  fs.writeFileSync(path.join(md, 'manifest.json'), JSON.stringify({ motor: 'viviomed', arquivos: arq }));
+  ok(loadMarca({ stateDir: tmp, marcaDir: md, engineId: 'viviomed', engine: { protegido: true } }).ok, 'marca íntegra → carrega');
+  fs.writeFileSync(path.join(md, 'tokens.json'), 'adulterado');
+  ok(/alterado/.test(loadMarca({ stateDir: tmp, marcaDir: md, engineId: 'viviomed', engine: { protegido: true } }).motivo), 'arquivo da marca adulterado (SHA-256) → recusa');
+}
 srv.close();
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`motor unit tests OK (${n} checks)`);
