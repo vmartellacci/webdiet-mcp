@@ -225,7 +225,7 @@
       WM = { img: await svgImg(wsvg.replace('<svg ', `<svg width="${vb[2] * 4}" height="${vb[3] * 4}" `)), ratio: vb[2] / vb[3] };
       if (!WM.img) throw new Error('logotipo não carregou');
       await document.fonts.ready;
-      C = document.getElementById('c'); C.width = W; C.height = H; X = C.getContext('2d', { alpha: false });
+      C = document.getElementById('c'); C.width = W; C.height = H; X = C.getContext('2d', { alpha: false, willReadFrequently: true }); // canvas em CPU desde o 1º quadro: o Chrome não troca de GPU para CPU no meio do vídeo (quadros sempre iguais)
       // linha do tempo
       const handle = spec.handle || '@vivio.med';
       let t = 0; CENAS = (spec.cenas || []).map((c, i) => { const d = +c.duracao || ({ capa: 4, barras: 5, numero: 4, texto: 4.5, fim: 4 })[c.tipo]; const o = Object.assign({}, c, { i, dur: d, ini: t, fim: t + d, t0: i ? t - MV.slow / 1000 : 0, handle }); t += d; return o; });

@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ri = process.argv.indexOf('--repo');
 const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: ri > 0 ? process.argv[ri + 1] : HERE, encoding: 'utf8' }).trim();
-const cands = [process.env.MOTOR_MARCA_DIR, process.env.MOTOR_HOME && path.join(process.env.MOTOR_HOME, 'marca'), path.resolve(repo, '..', '..', 'marca')].filter(Boolean);
+const cands = [process.env.MOTOR_MARCA_DIR, process.env.MOTOR_HOME && path.join(process.env.MOTOR_HOME, 'marca'), path.resolve(repo, '..', 'marca')].filter(Boolean);
 const dir = cands.find((d) => fs.existsSync(path.join(d, 'manifest.json')));
 if (!dir) { console.log('sem-marca: pasta da marca não encontrada aqui; nada a comparar (ok)'); process.exit(0); }
 const agulhas = new Set();
