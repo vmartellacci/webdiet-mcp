@@ -33,6 +33,12 @@
 
 **VivioMed (tema protegido).** A senha fica em `segredos\motor.dpapi`, cifrada com DPAPI no escopo da máquina (com entropia própria) e numa pasta com ACL restrita. O escopo é da máquina, e não do usuário, para funcionar também na tarefa de inicialização sem login (S4U). O motor deriva a chave como o app faz (PBKDF2-SHA256, mesmas voltas e sal do pacote) e a injeta **só** no contexto isolado de cada pedido VivioMed. A senha nunca sai do PC, nunca vai ao Worker e nunca vai ao log: o log mascara valores registrados, campos `senha|token|key|…` e `Bearer …`.
 
+**Formatos e Reels.** Carrossel, card, post de foto única e Story (1080×1920) saem do app, pelo mesmo caminho do Exportar. O **Reels** é desenhado pelo próprio motor VivioMed. A página `pagina/reels.js` roda num contexto isolado em `https://motor.local`, **sem acesso à internet**: o código, a marca e as fotos chegam pelo motor. Ela desenha cada quadro num canvas 1080×1920. O tempo vem do número do quadro, então o vídeo é determinístico. Os quadros vão em JPEG por um cano para o `ffmpeg` da pasta do motor (libx264 High, yuv420p BT.709, 30 fps, `+faststart`, áudio AAC mudo). A fila do Reels é própria (1 por vez, prazo de 80 s) para não atrasar as imagens.
+* O movimento segue os tokens da marca: entradas em 220 ms com ease-out, transições de 480 ms com ease-standard, barras crescendo e número contando. O fecho tem o momento de marca: o "v" desenhado em 300 ms e o ponto lançado pelo braço direito em 180 ms, com assentamento. A geometria do "v" é lida do SVG oficial.
+* A marca é **dado privado**, não código. Ela fica em `motor-viviomed\marca`, é conferida por SHA-256 a cada início e só o motor VivioMed a carrega. O motor pessoal recusa, mesmo que alguém copie a pasta. `test/sem-marca.mjs` impede que qualquer valor dela entre no repositório público.
+* As fotos do Reels são só URLs https públicas. Localhost, a rede da casa e IPs internos são recusados (contra SSRF), com até 25 MB, só `image/*` e cache em disco.
+* Plano B: com o motor desligado, `render_reels` devolve o roteiro como carrossel Story no app.
+
 **Robustez.**
 * Cada pedido usa um contexto novo e isolado, tirado de um estoque pré-aquecido (2 por modo) e descartado no fim.
 * O prazo cancela de verdade, fechando o contexto.

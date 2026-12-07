@@ -18,6 +18,18 @@ Cada motor desenha as **artes finais** dos posts (carrossel, cartão e Texto no 
 
 Quando o PC está desligado, nada quebra: as IAs recebem o **link do app** como antes, com um aviso.
 
+### Formatos do motor VivioMed
+
+| Formato | Como pedir (MCP) | Saída | Quem desenha |
+|---|---|---|---|
+| Carrossel | `render_post` type `carrossel` | JPEG 1080×1350 por lâmina | o app (igual ao Exportar) |
+| Card | `render_post` type `cartao` | JPEG 1080×1350 | o app |
+| Post de foto única | `render_post` type `cartao` com `foto` no spec (layout `sobre`, `cartao` ou `faixa`) | JPEG 1080×1350 | o app |
+| Story | `render_post` com `formato: "story"` (carrossel, cartão ou texto) | JPEG 1080×1920 | o app |
+| **Reels** | `render_reels` (cenas: capa → texto/barras/numero → fim) | **MP4 H.264 1080×1920, 30 fps** + capa JPEG | o motor VivioMed (Chrome + ffmpeg) |
+
+O Reels usa o **pacote oficial da marca Vivio Med** (cores, Geist, logotipo e tempos de movimento), que fica **só** em `C:\Users\marte\motor-viviomed\marca` (copiado à mão, conferido por SHA-256). Ele **nunca** vai para o git nem para o motor pessoal: este repositório é público e a marca ainda está em registro. O código do Reels (`pagina/reels.js`) não contém nenhuma cor, fonte ou logotipo, e `test/sem-marca.mjs` falha se algum valor da marca aparecer no repositório.
+
 ```
 IA (Claude/Cursor) ──MCP──▶ Worker (Cloudflare) ◀──WebSocket de saída── motor (este PC)
                                 │  arquivos: /motor/img/<motor>/<id>/<n>.jpg (7 dias) │ Chrome sem tela
@@ -44,7 +56,12 @@ O exemplo abaixo é o motor VivioMed. Para o pessoal, troque `motor-viviomed` po
    ```
    O script pede o segredo e a senha. O que você digita não aparece na tela, e os dois ficam guardados **cifrados** (DPAPI do Windows).
    Também dá para passar um arquivo com `-Segredos C:\caminho\segredos.json`, no formato `{"engineSecret":"…","viviomedSenha":"…"}`. O script **sobrescreve e apaga** esse arquivo depois de usar.
-4. Pronto quando aparecer: `motor VivioMed v1.1.0 pronto · ponte com o Worker: LIGADA`.
+4. **Só no VivioMed, para o Reels:** o instalador baixa o ffmpeg 9.1 (versão fixa, conferida por SHA-256) para `motor-viviomed\ffmpeg`. Copie também o pacote privado da marca:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\instalar.ps1 -Marca C:\caminho\marca.zip
+   ```
+   (ou copie a pasta para `C:\Users\marte\motor-viviomed\marca`). Sem ela o motor funciona normalmente, só sem Reels, e o `status.ps1` avisa.
+5. Pronto quando aparecer: `motor VivioMed v1.2.0 pronto · ponte com o Worker: LIGADA` e `Reels: pronto`.
 
 A partir daí, o motor **liga sozinho** sempre que você entra no Windows (Tarefa Agendada "Motor-VivioMed", sem janela). Se cair, ele **volta sozinho**.
 
@@ -77,6 +94,9 @@ node test\golden.mjs               # cada tipo × tema: motor == "Exportar PNG" 
 node test\carga.mjs                # 10 pedidos ao mesmo tempo + fila cheia + prazo
 node test\ponta-a-ponta.mjs        # no Worker de verdade: recusas sem autorização, artes pelo MCP (com a chave do MCP)
 node test\ponta-a-ponta.mjs --esperado desligado   # com o motor parado: plano B (link + aviso)
+node test\reels.mjs                # Reels: H.264 High, 1080×1920, 30 fps, yuv420p, duração, faststart, quadros-chave iguais ao golden
+node test\reels.mjs --repetir      # + o mesmo pedido gera o MESMO MP4, byte a byte
+node test\sem-marca.mjs            # nada da marca privada dentro do repositório
 ```
 O golden e a carga usam um motor próprio, dentro do teste, então não atrapalham o serviço. Para testar o próprio serviço, acrescente `--servico`. Os relatórios e as artes ficam em `C:\Users\marte\motor-viviomed\testes\`.
 
@@ -89,6 +109,9 @@ O golden e a carga usam um motor próprio, dentro do teste, então não atrapalh
 | `…\motor-viviomed\logs` | `motor-AAAA-MM-DD.log` (JSON, 1 linha por evento; troca por dia e a cada 20 MB; guarda 14 dias) e `supervisor.log`. Nenhum segredo vai para o log. |
 | `…\motor-viviomed\cache\app` | as 3 últimas cópias do app (para voltar atrás). |
 | `…\motor-viviomed\cache\rede` | fontes e fotos já baixadas (até 400 MB). |
+| `…\motor-viviomed\marca` | pacote PRIVADO da marca (tokens, Geist, SVGs, movimento + `manifest.json` com SHA-256). Só no VivioMed. Nunca no git. |
+| `…\motor-viviomed\ffmpeg` | `ffmpeg.exe` e `ffprobe.exe` 9.1 (baixados e conferidos pelo instalador) |
+| `…\motor-viviomed\cache\fotos` | fotos dos Reels já baixadas |
 | `…\motor-viviomed\motor.config.json` | opcional: `concurrency`, `queueMax`, `jobTimeoutMs`, `httpPort`, `appPin`, … (valores em `src/config.js`) |
 
 ## Quando algo dá errado
@@ -98,4 +121,5 @@ O golden e a carga usam um motor próprio, dentro do teste, então não atrapalh
 | `status.ps1` diz "o Worker NÃO enxerga o motor" | `reiniciar.ps1`. Se continuar, veja `logs.ps1`. Se aparecer "o Worker recusou a conexão (401)", o relógio do PC está errado ou o segredo mudou: acerte a hora do Windows, ou rode `instalar.ps1` de novo com o segredo novo. |
 | VivioMed "indisponível" | Trocaram a senha do tema. Rode `instalar.ps1` de novo, apague o `segredos\motor.dpapi` antes, e digite a senha nova. |
 | Motor não liga ao entrar no Windows | Abra o Agendador de Tarefas e confira a tarefa "Motor-VivioMed". Ou rode `instalar.ps1` de novo, que não perde nada. |
+| `Reels desligado: …` no status | Leia o motivo: falta a pasta `marca` (rode `instalar.ps1 -Marca …`), um arquivo da marca foi alterado (copie o pacote de novo) ou falta o ffmpeg (`scripts\baixar-ffmpeg.ps1`). As imagens continuam funcionando. |
 | PC em bateria dorme e o motor some | É esperado. As IAs recebem o link do app até o PC acordar. Ligado na tomada, o PC está configurado para não dormir. |
