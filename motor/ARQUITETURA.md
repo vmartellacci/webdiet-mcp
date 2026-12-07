@@ -1,0 +1,53 @@
+# Arquitetura do motor de imagens (1 página)
+
+**Dois motores isolados.** O motor **VivioMed** fica em `C:\Users\marte\motor-viviomed` e desenha só o tema VivioMed. O motor **pessoal** fica em `C:\Users\marte\motor-pessoal`, desenha o resto e recusa VivioMed. Os dois não compartilham nada:
+* Cada um tem cópia própria do código (o nome do motor vem da pasta) e processo, Tarefa Agendada e porta local próprios (47615 / 47616).
+* Logs, cache do app e cofre DPAPI também são separados, e cada cofre usa uma entropia própria (`motor-webdiet/v2/<motor>`).
+* No Worker, cada motor tem segredo próprio (`MOTOR_SECRET_VIVIOMED` ≠ `MOTOR_SECRET_PESSOAL`), Durable Object próprio (`idFromName('motor:<motor>')`), rotas `/motor/<motor>/…` e prefixo próprio no KV (`motor:<motor>:<uuid>/…`).
+* O nome do motor entra em toda mensagem assinada, e o DO grava a qual motor pertence e recusa outro. Por isso, a credencial válida de um motor **não** abre o outro: isso é testado em `test/motor-isolamento.mjs` (Worker) e, ao vivo, em `ponta-a-ponta.mjs`.
+* O motor pessoal **nunca** carrega a senha do VivioMed. O instalador a ignora, `loadSecrets` não a lê e o desenhador não deriva a chave nem tem páginas protegidas.
+* O MCP escolhe o motor pelo tema (`engineFor`), e cada motor cai para o link de forma independente.
+
+**Objetivo.** As IAs recebem as artes finais (JPEG 1080 para o Instagram; PNG se pedirem), idênticas às do app, sem nenhuma porta aberta no PC e sem quebrar nada quando o PC está desligado.
+
+```
+ Claude / Cursor ──(MCP, chave Bearer)──▶ Worker webdiet-mcp ──▶ Durable Object "MotorHub" (1 por motor)
+                                            │   ▲                     │  WebSocket iniciado PELO PC (wss, saída)
+                                            │   │ PUT /motor/arquivo   ▼  assinado: HMAC(segredo do motor, motor|ts|nonce)
+                                            │   └──────────────── motor (PC do Victor, Node 20+)
+                                            │      HMAC por arquivo      ├ supervisor (trava única, reinício, parada elegante)
+                                            ▼                             ├ fila (3 simultâneos, 30 na fila, prazo 40 s)
+                         KV: motor:<motor>:<uuid>/<n>.jpg (7 dias)                ├ Chrome sem tela (Playwright) + páginas pré-aquecidas
+                         GET /motor/img/<motor>/<uuid>/<n>.jpg (público, id aleatório)  └ cópia do app publicada (servida na origem real)
+```
+
+**Por que WebSocket de saída e não Cloudflare Tunnel.** A conta não tem domínio próprio, e um túnel nomeado precisa de um. O PC não tem `cloudflared` nem direitos de administrador. Com WebSocket de saída, o PC não tem **nenhuma superfície de entrada**: nada escuta na internet, só `127.0.0.1:47615/47616`. O Worker fala apenas com quem prova conhecer o segredo, numa janela de ±120 s e com nonce de uso único. Um motor novo substitui o antigo, e só um fica ativo por vez.
+
+**Por que as imagens não voltam pelo WebSocket.** Um carrossel tem cerca de 3 MB, e mandar isso pela ponte esbarraria no limite de CPU e de tamanho de mensagem do plano gratuito. Por isso o motor envia cada arquivo direto ao Worker (PUT assinado com HMAC sobre `arquivo|motor|id|nome|ts`, ±300 s). Pela ponte só passam metadados e prévias de 480 px.
+
+**Mesmo resultado do navegador, por construção.**
+* O motor roda **o código publicado do app**. Ele baixa os arquivos do GitHub Pages, guarda cada versão por hash e a serve ao Chrome **na origem real** (`vmartellacci.github.io`). Fontes, CORS e `localStorage` se comportam igual.
+* Abre o post pelo **mesmo deep link** (`#tipo?spec=`) e exporta pelo **mesmo caminho do botão Exportar**: `TNTEngine.render()` chama `WD.renderAll(exportSpec(), photo)` / `renderPNG()`. O JPEG é `toBlob('image/jpeg', 0.92)`, igual ao Publicar.
+* O teste `golden.mjs` prova isso a cada versão. Num Chrome separado, **sem interceptação**, uma "pessoa" abre o link, digita a senha do VivioMed na tela do app, toca em Exportar, e a comparação exige **0 pixels diferentes**. O JPEG também precisa ser byte a byte idêntico. Há um controle negativo para garantir que a comparação acusa diferenças.
+* Versão nova do app só entra depois de um desenho de fumaça. As 3 últimas ficam guardadas.
+
+**VivioMed (tema protegido).** A senha fica em `segredos\motor.dpapi`, cifrada com DPAPI no escopo da máquina (com entropia própria) e numa pasta com ACL restrita. O escopo é da máquina, e não do usuário, para funcionar também na tarefa de inicialização sem login (S4U). O motor deriva a chave como o app faz (PBKDF2-SHA256, mesmas voltas e sal do pacote) e a injeta **só** no contexto isolado de cada pedido VivioMed. A senha nunca sai do PC, nunca vai ao Worker e nunca vai ao log: o log mascara valores registrados, campos `senha|token|key|…` e `Bearer …`.
+
+**Robustez.**
+* Cada pedido usa um contexto novo e isolado, tirado de um estoque pré-aquecido (2 por modo) e descartado no fim.
+* O prazo cancela de verdade, fechando o contexto.
+* Se o navegador cair, ele reabre sozinho.
+* A ponte tem reconexão com backoff, um batimento a cada 20 s (respondido pelo runtime, sem acordar o DO) e corte após 75 s sem resposta. O Worker considera o motor desligado após 70 s sem batimento, e o plano B entra na hora.
+* A parada é elegante também no Windows: arquivo de pedido → IPC → termina a fila → fecha o Chrome.
+* Uma Tarefa Agendada liga o motor ao entrar no Windows (opcional: na inicialização, via S4U) e o reinicia se cair. O supervisor também reinicia, com backoff.
+
+**No Worker.**
+* `create_post` desenha **uma vez** e usa o mesmo resultado para conferir se o texto coube e para devolver as artes.
+* `render_post` devolve as artes ou o link. `status_motor` informa o estado.
+* Há um cache por conteúdo e versão do app (KV, cerca de 7 dias), então repetir um post não acorda o PC.
+* `/healthz` mostra `motor.online`. O motor bloqueia, dentro da página, chamadas a `/instagram/*` e `/mcp`: **ele nunca publica**.
+
+**Limites conhecidos.**
+* Se o PC dormir ou desligar, as IAs recebem o link até ele voltar.
+* As URLs das imagens são públicas para quem tiver o link (UUID aleatório) e expiram em 7 dias.
+* O KV é eventualmente consistente: a imagem pode levar ~1 s para aparecer em outra região.
