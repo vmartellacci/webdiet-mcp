@@ -1,0 +1,18 @@
+# Atualiza o código do motor (git pull), confere e reinicia com elegância. Logs, cache e segredos ficam.
+# O APP (desenho dos posts) se atualiza sozinho: o motor confere o site a cada 5 min e só troca depois de um teste.
+. "$PSScriptRoot\comum.ps1"; Ler-Config
+$repo = Split-Path -Parent $script:Motor
+Push-Location $repo
+try {
+  $antes = (& git rev-parse HEAD).Trim()
+  & git pull --ff-only --quiet; if ($LASTEXITCODE -ne 0) { Falha 'git pull falhou (há mudanças locais?)' }
+  $depois = (& git rev-parse HEAD).Trim()
+  if ($antes -eq $depois) { Ok 'o motor já está na versão mais nova'; exit 0 }
+  Ok ("código atualizado {0} → {1}" -f $antes.Substring(0, 7), $depois.Substring(0, 7))
+  Set-Location $script:Motor
+  $env:PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = '1'
+  & npm ci --omit=dev --no-audit --no-fund --loglevel=error; if ($LASTEXITCODE -ne 0) { Falha 'npm ci falhou' }
+  & node scripts\check.mjs | Out-Null; if ($LASTEXITCODE -ne 0) { & git -C $repo reset --hard $antes; Falha 'node --check falhou; voltei para a versão anterior' }
+  & node test\unit.mjs | Out-Null; if ($LASTEXITCODE -ne 0) { & git -C $repo reset --hard $antes; Falha 'testes falharam; voltei para a versão anterior' }
+} finally { Pop-Location }
+& "$PSScriptRoot\reiniciar.ps1"
