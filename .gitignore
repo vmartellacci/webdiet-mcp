@@ -4,3 +4,4 @@ data/
 test/resultados/
 test/calib/*.jpg
 .dev.vars
+saida-local/

@@ -10,14 +10,19 @@
     "test": "node test/client-test.mjs",
     "worker:dev": "npx -y wrangler@4 dev",
     "worker:deploy": "npx -y wrangler@4 deploy",
-    "test:specurl": "node test/specurl-test.mjs"
+    "test:specurl": "node test/specurl-test.mjs",
+    "local": "node bin/local.js",
+    "test:local": "node test/local-agent.mjs"
   },
   "keywords": [
     "mcp",
     "model-context-protocol",
     "webdiet",
     "instagram",
-    "nutricao"
+    "nutricao",
+    "ollama",
+    "lm-studio",
+    "local-llm"
   ],
   "author": "Victor Martellacci Maciel",
   "license": "MIT",
@@ -30,7 +35,8 @@
     "zod": "^4.6.7"
   },
   "bin": {
-    "webdiet-mcp": "bin/stdio.js"
+    "webdiet-mcp": "bin/stdio.js",
+    "webdiet-local": "bin/local.js"
   },
   "engines": {
     "node": ">=18"
@@ -41,6 +47,7 @@
     "vendor",
     "worker",
     "wrangler.toml",
+    "LOCAL.md",
     "README.md",
     "LICENSE"
   ],

@@ -59,6 +59,18 @@ cd webdiet-mcp && git pull && npm install
 
 Atalho sem clonar: `npx -y github:vmartellacci/webdiet-mcp` liga o servidor stdio direto do GitHub.
 
+### Modelo local, sem consumir token (Ollama / LM Studio)
+
+Dá para gerar o post inteiro com um modelo rodando na sua máquina, sem Claude/ChatGPT e sem custo de API. O programa orquestra o MCP local (artigo, foto, validação, link) e o modelo local só escreve o texto em JSON fechado; se não couber ou um número não bater, ele corrige sozinho.
+
+```bash
+ollama pull qwen3:8b
+npm run local -- --doctor --test-model
+npm run local -- --assunto "creatina em idosos"
+```
+
+Guia completo: [LOCAL.md](LOCAL.md).
+
 ---
 
 ## Receita 2 · Cada cliente
@@ -204,6 +216,7 @@ O `cloudflared` gera uma URL `https://….trycloudflare.com` sem pedir conta. El
 | `LINK_MAX` | A partir de quantos caracteres o link é encurtado (padrão 6000) |
 | `CHROME_PATH` | Caminho do Chrome/Chromium para `render_post` |
 | `WEBDIET_NO_RENDER=1` | Desliga a prévia em imagem |
+| `LOCAL_MODEL`, `LOCAL_MODEL_URL`, `LOCAL_MODEL_PROVIDER` | Modelo local do `npm run local` (ver [LOCAL.md](LOCAL.md)) |
 
 ---
 
@@ -225,6 +238,7 @@ Onde há Chromium, o `create_post` também **renderiza e procura texto vazando**
 ## Para desenvolvedores
 
 ```
+bin/local.js        modo local sem token: modelo na máquina (Ollama/LM Studio) + MCP local guiado
 bin/stdio.js        servidor local (stdio)
 bin/http.js         servidor HTTP: /mcp (Streamable HTTP, sem estado), /sse + /messages (SSE legado), /s/<id>.json
 worker/index.js     versão Cloudflare Workers (/mcp sem estado, /s/<id>.json via KV)
@@ -234,6 +248,7 @@ src/compose.js      create_post num tiro: foto, layout, fonte, caber, números, 
 src/schema.js       esquema (zod) igual ao do app + limites de caber
 src/photos.js       Openverse + Wikimedia Commons
 src/render-node.js  prévia com Chromium (puppeteer-core) + vendor/gerador.js do app
+src/local-*.js      modo local: descoberta do modelo, prompt enxuto, loop de correção, host MCP
 test/               client-test.mjs (SDK), deeplink-check.mjs (abre o link no app e fotografa), specurl-test.mjs
 ```
 
