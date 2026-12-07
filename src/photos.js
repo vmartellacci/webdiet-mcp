@@ -119,6 +119,18 @@ async function commons(q, { n }) {
 const BANK_RANK = { pexels: 30, unsplash: 30, pixabay: 27, 'openverse/stocksnap': 24, 'openverse/rawpixel': 24, 'openverse/flickr': 14, commons: 12, 'openverse/wikimedia': 12 };
 export function bankRank(fonte) { return BANK_RANK[fonte] != null ? BANK_RANK[fonte] : 16; }
 
+// Gosto do Victor (referência: capa do carrossel da tirzepatida, 2026-12-07):
+// close-up editorial do OBJETO do tema (caneta aplicadora, alimento, equipamento),
+// profundidade de campo rasa, fundo limpo e desfocado, luz premium de banco
+// profissional, cor que conversa com a marca. Evitar: pessoa genérica sorrindo
+// para a câmera, foto de rua amadora, cena poluída, grupo.
+const TASTE_GOOD = /close.?up|macro|detail|pen|injection|syringe|device|product|still life|minimal|isolated|bokeh|shallow/i;
+const TASTE_BAD = /street|festival|parade|tourist|selfie|smiling at camera|posing|group photo|snapshot/i;
+export function tasteScore(foto) {
+  const t = (foto.titulo || '') + ' ' + (foto.banco || '');
+  return (TASTE_GOOD.test(t) ? 8 : 0) + (TASTE_BAD.test(t) ? -10 : 0);
+}
+
 const tokens = (s) => String(s || '').toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter((w) => w.length > 2);
 export function scorePhoto(foto, query, tall) {
   const w = foto.largura || 0, h = foto.altura || 1, asp = w / h;
@@ -129,7 +141,7 @@ export function scorePhoto(foto, query, tall) {
   const tt = new Set(tokens((foto.titulo || '') + ' ' + (foto.autor || '')));
   const rel = qt.length ? qt.filter((t) => tt.has(t)).length / qt.length : 0.5;
   const lic = /CC0|PDM|public domain|Pexels|Unsplash|Pixabay/i.test(foto.licenca || '') ? 5 : /BY-SA/i.test(foto.licenca || '') ? 0 : 3;
-  let s = bankRank(foto.fonte) + rel * 30 + res * 20 + crop * 15 + lic;
+  let s = bankRank(foto.fonte) + rel * 30 + res * 20 + crop * 15 + lic + tasteScore(foto);
   if (w && w < 1080 && h < 1350) s -= 25; // abaixo do tamanho do post: amplia e borra
   if (BAD.test(foto.titulo || '')) s -= 40;
   return Math.round(Math.max(0, Math.min(100, s)));
