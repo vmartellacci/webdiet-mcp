@@ -17,6 +17,8 @@ export const IG_MEDIA_PREFIX = 'instagram:media:'; // imagens do publish, no mes
 export const IG_STATE_PREFIX = 'instagram:state:';
 export const IG_STATE_TTL = 10 * 60; // 10 min
 export const IG_SCOPES = 'instagram_basic,instagram_content_publish,pages_read_engagement,pages_show_list';
+export const IG_REQUIRED_PERMISSIONS = IG_SCOPES.split(',');
+export const IG_PUBLISH_PERMISSION = 'instagram_content_publish';
 const GRAPH = 'https://graph.facebook.com/v21.0';
 // O diálogo OAuth mora em www.facebook.com — em graph.facebook.com o caminho
 // /dialog/oauth é lido como um objeto "dialog" e a API devolve erro (code 100).
@@ -46,6 +48,27 @@ async function graphJson(fetchImpl, path, params) {
   if (!r.ok) { const err = new Error('graph HTTP ' + r.status); err.body = j; throw err; }
   return j || {};
 }
+
+// Permissões realmente concedidas ao token (GET /me/permissions).
+// Com config_id, quem manda é a configuração do Login para Empresas no app
+// da Meta: se instagram_content_publish não estiver nela, o token nasce sem
+// ela, a leitura funciona e só o publish falha (erro #10 do Graph).
+// Devolve null quando não dá para saber (rede/Graph fora): desconhecido
+// nunca bloqueia — quem decide é a chamada de verdade.
+export async function grantedPermissions(fetchImpl, token) {
+  try {
+    const j = await graphJson(fetchImpl, '/me/permissions', { access_token: token });
+    if (!Array.isArray(j.data)) return null;
+    return j.data.filter((p) => p && p.status === 'granted').map((p) => p.permission);
+  } catch (e) { return null; }
+}
+export const missingPermissions = (granted) =>
+  Array.isArray(granted) ? IG_REQUIRED_PERMISSIONS.filter((p) => !granted.includes(p)) : null;
+const missingPublishText = (missing) =>
+  'Falta a permissão de publicar (' + missing.join(', ') + '). No app da Meta, abra ' +
+  'Login do Facebook para Empresas → Configurações, edite a configuração usada na conexão, ' +
+  'adicione a permissão em Permissões e salve. Depois conecte o Instagram de novo e autorize — ' +
+  'o token novo nasce com a permissão e o Publicar passa a funcionar.';
 
 async function graphPost(fetchImpl, path, params) {
   const r = await fetchImpl(GRAPH + path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params).toString() });
@@ -105,8 +128,19 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
         const igId = detail && detail.instagram_business_account && detail.instagram_business_account.id;
         if (!igId) continue;
         const ig = await graphJson(fetchImpl, '/' + igId, { fields: 'username', access_token: pg.access_token || longToken });
+        // Confere o que o token realmente ganhou: conectado sem a permissão
+        // de publicar NÃO é sucesso — é o erro #10 esperando no Publicar.
+        const granted = await grantedPermissions(fetchImpl, longToken);
+        const missing = missingPermissions(granted);
         const rec = { ig_user_id: igId, username: ig.username || '', page_id: pg.id, token: longToken, obtained_at: Date.now() };
+        if (Array.isArray(granted)) rec.permissions = granted;
         await kv.put(IG_KEY, JSON.stringify(rec));
+        if (missing && missing.length) {
+          return page('Instagram da VivioMed conectado, mas sem permissão de publicar',
+            '<p>O Instagram da VivioMed foi conectado como <b>@' + esc(rec.username) + '</b>, mas ainda <b>não dá para publicar</b> por ele.</p>' +
+            '<p>' + esc(missingPublishText(missing)) + '</p>' +
+            '<p><a href="' + esc(origin) + '/instagram/connect">Conectar de novo</a> (depois de salvar a permissão na configuração).</p>');
+        }
         return page('Instagram da VivioMed conectado ✓',
           '<p>O Instagram da VivioMed foi conectado como <b>@' + esc(rec.username) + '</b>.</p>' +
           '<p>Já pode fechar esta aba e voltar ao app: os posts VivioMed poderão ser publicados automaticamente nessa conta.</p>');
@@ -138,14 +172,23 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
     try {
       const rec = JSON.parse(raw);
       if (!rec || !rec.ig_user_id) return corsJson({ connected: false });
-      return corsJson({ connected: true, username: rec.username || '', ig_user_id: rec.ig_user_id });
+      // can_publish de verdade, conferido no Graph com o token guardado:
+      // true/false quando dá para saber, null quando não dá (rede fora).
+      // Conectado sem instagram_content_publish lê o feed, mas não publica.
+      const granted = rec.token ? await grantedPermissions(fetchImpl, rec.token) : null;
+      const missing = missingPermissions(granted);
+      return corsJson({
+        connected: true, username: rec.username || '', ig_user_id: rec.ig_user_id,
+        can_publish: Array.isArray(granted) ? granted.includes(IG_PUBLISH_PERMISSION) : null,
+        missing_permissions: missing || [],
+      });
     } catch (e) { return corsJson({ connected: false }); }
   }
 
   if (url.pathname === '/instagram/feed' && request.method === 'GET') {
     // Aba Instagram do app: perfil + últimos posts, lidos do Graph API com o
     // token guardado. Sem token, connected:false (o app mostra só o botão).
-    // /instagram/status continua só no KV (leve, sem chamar o Graph).
+    // /instagram/status confere can_publish no Graph (uma chamada leve).
     const raw = kv ? await kv.get(IG_KEY) : null;
     let rec = null; try { rec = raw && JSON.parse(raw); } catch (e) {}
     if (!rec || !rec.token || !rec.ig_user_id) return corsJson({ connected: false });
@@ -181,6 +224,13 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
     const files = fd.getAll('images').filter((f) => f && typeof f.arrayBuffer === 'function' && f.size > 0);
     if (!files.length) return corsJson({ error: 'Nenhuma imagem para publicar. Gere o post primeiro.' }, 400);
     if (files.length > 10) return corsJson({ error: 'O Instagram aceita no máximo 10 imagens por carrossel.' }, 400);
+    // Pré-voo: sem a permissão de publicar, nem guarda imagem nem chama o
+    // Graph de mídia — devolve o motivo e o caminho, em vez do erro #10 cru.
+    const granted = await grantedPermissions(fetchImpl, rec.token);
+    const missing = missingPermissions(granted);
+    if (missing && missing.includes(IG_PUBLISH_PERMISSION)) {
+      return corsJson({ error: 'Não foi possível publicar: ' + missingPublishText(missing), missing_permissions: missing }, 403);
+    }
     try {
       const urls = [];
       for (const f of files) {
@@ -200,7 +250,11 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
             const c = await graphPost(fetchImpl, '/' + ig + '/media', { ...params, access_token: token });
             if (!c.id) throw new Error('sem container');
             return c.id;
-          } catch (e) { lastErr = e; if (attempt < 2) await wait(1500 * (attempt + 1)); }
+          } catch (e) {
+            lastErr = e;
+            if (e && e.body && e.body.error && e.body.error.code === 10) throw e; // permissão não volta com retentativa
+            if (attempt < 2) await wait(1500 * (attempt + 1));
+          }
         }
         throw lastErr;
       }
@@ -231,6 +285,10 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
       return corsJson({ post_url: postUrl, media_id: pub.id });
     } catch (e) {
       const g = e && e.body && e.body.error;
+      // Código 10 = permissão de publicar ausente/recusada no token.
+      if (g && g.code === 10) {
+        return corsJson({ error: 'Não foi possível publicar: ' + missingPublishText([IG_PUBLISH_PERMISSION]), missing_permissions: [IG_PUBLISH_PERMISSION] }, 403);
+      }
       const detail = g && g.message ? ' Detalhe: ' + g.message + (g.code ? ' (código ' + g.code + (g.error_subcode ? '/' + g.error_subcode : '') + ')' : '') : '';
       return corsJson({ error: 'Não foi possível publicar no Instagram agora. Confira a conexão e tente de novo.' + detail }, 502);
     }

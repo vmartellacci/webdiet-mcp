@@ -1,0 +1,109 @@
+// v1.7: permissão de publicar do Instagram — o erro #10 ("Requires
+// instagram_content_publish permission") tem que aparecer ANTES do Publicar,
+// com o caminho da correção, nunca como sucesso falso na conexão.
+// Com config_id, as permissões vêm da configuração do Login para Empresas:
+// se instagram_content_publish não estiver nela, o token nasce sem ela.
+// Roda sem rede (fetch e KV mockados). node test/instagram-permissions.mjs
+import assert from 'node:assert';
+import { handleInstagram, IG_KEY, IG_MEDIA_PREFIX, IG_REQUIRED_PERMISSIONS } from '../src/instagram.js';
+
+let n = 0; const ok = (c, m) => { assert(c, m); n++; };
+const LONG = 'EAAC-TOKEN-LONGO-789012';
+const ALL = IG_REQUIRED_PERMISSIONS;
+const SEM_PUBLICAR = ALL.filter((p) => p !== 'instagram_content_publish');
+
+function mockKv() {
+  const m = new Map();
+  return {
+    map: m,
+    async put(k, v, opts) { m.set(k, { body: v, metadata: (opts && opts.metadata) || null }); },
+    async get(k) { const r = m.get(k); return r ? (typeof r.body === 'string' ? r.body : null) : null; },
+    async getWithMetadata(k) { const r = m.get(k); if (!r) return { value: null, metadata: null }; return { value: r.body, metadata: r.metadata }; },
+    async delete(k) { m.delete(k); },
+  };
+}
+const req = (path, opts) => new Request('https://webdiet-mcp.vmartellacci.workers.dev' + path, opts);
+const env = (kv, extra = {}) => ({ META_APP_ID: '123456789', META_APP_SECRET: 'segredo-do-app', IG_TOKENS: kv, ...extra });
+const tokenRec = () => JSON.stringify({ ig_user_id: '999', username: 'vivio.med', page_id: '111', token: LONG, obtained_at: 1 });
+const permsFetch = (granted) => async (u) => {
+  const s = String(u);
+  if (s.includes('/me/permissions')) {
+    if (granted === null) return { ok: false, status: 500, json: async () => ({ error: { message: 'boom', code: 1 } }) };
+    return { ok: true, status: 200, json: async () => ({ data: granted.map((p) => ({ permission: p, status: 'granted' })) }) };
+  }
+  throw new Error('URL não mockada: ' + s);
+};
+
+// (A) status: can_publish reflete a permissão real do token
+{
+  const kv = mockKv(); await kv.put(IG_KEY, tokenRec());
+  let j = await (await handleInstagram(req('/instagram/status'), env(kv), permsFetch(SEM_PUBLICAR))).json();
+  ok(j.connected === true && j.can_publish === false, 'A1 status sem publicar: connected true, can_publish false');
+  ok(j.missing_permissions.includes('instagram_content_publish'), 'A2 status sem publicar: missing_permissions nomeia a que falta');
+  ok(!JSON.stringify(j).includes(LONG), 'A3 status: nunca devolve o token');
+  j = await (await handleInstagram(req('/instagram/status'), env(kv), permsFetch(ALL))).json();
+  ok(j.can_publish === true && j.missing_permissions.length === 0, 'A4 status com tudo: can_publish true, nada faltando');
+  j = await (await handleInstagram(req('/instagram/status'), env(kv), permsFetch(null))).json();
+  ok(j.connected === true && j.can_publish === null, 'A5 status sem conseguir conferir: connected true, can_publish null (desconhecido não desconecta)');
+}
+
+// (B) publish sem a permissão: recusa antes de guardar imagem ou criar container
+{
+  const kv = mockKv(); await kv.put(IG_KEY, tokenRec());
+  const fd = new FormData();
+  fd.append('images', new File([new Uint8Array([1])], 'a.jpg', { type: 'image/jpeg' }));
+  fd.append('caption', 'teste'); fd.append('type', 'cartao');
+  const r = await handleInstagram(req('/instagram/publish', { method: 'POST', body: fd }), env(kv), permsFetch(SEM_PUBLICAR), async () => {});
+  ok(r.status === 403, 'B1 publish sem permissão: 403');
+  const j = await r.json();
+  ok(/instagram_content_publish/.test(j.error) && /Configurações/.test(j.error) && /conecte o Instagram de novo/i.test(j.error),
+    'B2 publish sem permissão: erro nomeia a permissão e o caminho (configuração + reconectar)');
+  ok([...kv.map.keys()].filter((k) => k.startsWith(IG_MEDIA_PREFIX)).length === 0, 'B3 publish sem permissão: nenhuma imagem guardada');
+}
+
+// (C) publish com permissão desconhecida e Graph devolvendo #10: mesma mensagem clara
+{
+  const kv = mockKv(); await kv.put(IG_KEY, tokenRec());
+  let creates = 0;
+  const fetchImpl = async (u, opts = {}) => {
+    const s = String(u);
+    if (s.includes('/me/permissions')) return { ok: false, status: 500, json: async () => ({ error: { message: 'boom', code: 1 } }) };
+    if (s.includes('/999/media') && (opts.method || 'GET') === 'POST') {
+      creates++;
+      return { ok: false, status: 400, json: async () => ({ error: { message: '(#10) Requires instagram_content_publish permission to manage the object', code: 10 } }) };
+    }
+    throw new Error('URL não mockada: ' + s);
+  };
+  const fd = new FormData();
+  fd.append('images', new File([new Uint8Array([1])], 'a.jpg', { type: 'image/jpeg' }));
+  fd.append('caption', 'teste'); fd.append('type', 'cartao');
+  const r = await handleInstagram(req('/instagram/publish', { method: 'POST', body: fd }), env(kv), fetchImpl, async () => {});
+  ok(r.status === 403, 'C1 publish #10: 403');
+  const j = await r.json();
+  ok(/Falta a permissão de publicar/.test(j.error), 'C2 publish #10: mensagem clara em pt-BR, sem o detalhe cru do Graph');
+  ok(creates === 1, 'C3 publish #10: sem retentativa (permissão não volta tentando de novo)');
+}
+
+// (D) callback sem a permissão: página avisa que não publica (nada de ✓ falso)
+{
+  const kv = mockKv(); await kv.put('instagram:state:st1', '1');
+  const fetchImpl = async (u) => {
+    const s = String(u);
+    const j = (o) => ({ ok: true, status: 200, json: async () => o });
+    if (s.includes('/oauth/access_token') && s.includes('grant_type=fb_exchange_token')) return j({ access_token: LONG });
+    if (s.includes('/oauth/access_token')) return j({ access_token: 'curto' });
+    if (s.includes('/me/permissions')) return j({ data: SEM_PUBLICAR.map((p) => ({ permission: p, status: 'granted' })) });
+    if (s.includes('/me/accounts')) return j({ data: [{ id: '111', name: 'VivioMed', access_token: 'page-token' }] });
+    if (s.includes('/111?')) return j({ instagram_business_account: { id: '999' }, id: '111' });
+    if (s.includes('/999?')) return j({ username: 'vivio.med', id: '999' });
+    throw new Error('URL não mockada: ' + s);
+  };
+  const r = await handleInstagram(req('/instagram/callback?code=C&state=st1'), env(kv), fetchImpl);
+  const t = await r.text();
+  ok(/sem permissão de publicar/i.test(t) && t.includes('instagram_content_publish'), 'D1 callback sem permissão: avisa e nomeia a permissão');
+  ok(!t.includes('conectado ✓'), 'D2 callback sem permissão: sem sucesso falso');
+  const saved = JSON.parse(await kv.get(IG_KEY));
+  ok(Array.isArray(saved.permissions) && !saved.permissions.includes('instagram_content_publish'), 'D3 callback: permissões concedidas guardadas no registro');
+}
+
+console.log('instagram-permissions: ' + n + ' checks OK');

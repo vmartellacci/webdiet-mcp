@@ -2,8 +2,9 @@
 // GET /{ig_user_id}?fields=username,name,biography,profile_picture_url,
 // followers_count,media_count e GET /{ig_user_id}/media?fields=id,media_type,
 // caption,thumbnail_url,media_url,permalink,timestamp&limit=12, com o token
-// guardado. Sem token, connected:false. /instagram/status continua só no KV
-// (nenhuma chamada ao Graph). Erros em pt-BR, sem expor o token.
+// guardado. Sem token, connected:false. /instagram/status confere no Graph
+// se o token pode publicar (can_publish) — detalhe em instagram-permissions.mjs.
+// Erros em pt-BR, sem expor o token.
 // Roda sem rede (fetch e KV mockados). node test/instagram-feed.mjs
 import assert from 'node:assert';
 import { handleInstagram, IG_KEY } from '../src/instagram.js';
@@ -81,15 +82,17 @@ const env = (kv, extra = {}) => ({ META_APP_ID: '123456789', META_APP_SECRET: 's
   ok(!JSON.stringify(j).includes(LONG), 'C3 erro do Graph: sem vazar token');
 }
 
-// (D) /instagram/status continua só no KV: não chama o Graph mesmo conectado
+// (D) /instagram/status: connected pelo KV + can_publish conferido no Graph
 {
   const kv = mockKv();
   await kv.put(IG_KEY, tokenRec());
-  const { fetchImpl, calls } = graphFetch();
+  const calls = [];
+  const fetchImpl = async (u) => { calls.push(String(u)); return { ok: true, status: 200, json: async () => ({ data: [{ permission: 'instagram_content_publish', status: 'granted' }] }) }; };
   const r = await handleInstagram(req('/instagram/status'), env(kv), fetchImpl);
   const j = await r.json();
   ok(j.connected === true && j.username === 'viviomed', 'D1 status: connected com username');
-  ok(calls.length === 0, 'D2 status: nenhuma chamada ao Graph (só o KV)');
+  ok(j.can_publish === true, 'D2 status: can_publish true com a permissão concedida');
+  ok(calls.length === 1 && calls[0].includes('/me/permissions'), 'D3 status: uma chamada ao Graph, só /me/permissions');
 }
 
 console.log(`instagram-feed tests OK (${n} checks)`);
