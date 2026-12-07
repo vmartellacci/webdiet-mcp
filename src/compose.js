@@ -222,7 +222,7 @@ export async function createPost(input, ctx = {}) {
       const tall = (spec.formato || spec.format) === 'story' || type === 'texto';
       const tries = [q0, ...(input.photo_query ? [] : photoFallbacks(art, spec))].filter((x, i, a) => x && a.indexOf(x) === i).slice(0, 3);
       let q = q0, r = { fotos: [] };
-      for (q of tries) { r = await searchPhotos(q, 20, { tall, keys: ctx.photoKeys }); chosen = pickPhoto(r.fotos, tall, audience); if (chosen) break; }
+      for (q of tries) { r = await searchPhotos(q, 20, { tall, keys: ctx.photoKeys, cache: ctx.store }); chosen = pickPhoto(r.fotos, tall, audience); if (chosen) break; }
       alternatives = r.fotos.filter((f) => f !== chosen).slice(0, 6).map((f) => ({ url: f.url, thumb: f.thumb, credito: f.credito, licenca: f.licenca, banco: f.banco, qualidade: f.qualidade }));
       if (chosen) { applyPhotoChoice(spec, chosen);
         // regra do Unsplash: registrar o uso da foto escolhida (best-effort)

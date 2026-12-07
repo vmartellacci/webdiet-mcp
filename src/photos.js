@@ -173,20 +173,38 @@ export function scoreAudience(foto, audience) {
  * devolve as melhores primeiro, com "qualidade" (0–100) e "banco" em cada uma.
  * keys: { pexels, unsplash, pixabay } — sem chave, só Openverse + Commons.
  */
+const MEM_CACHE = new Map(); // por instância do Worker/Node: evita repetir busca igual
+async function cacheKey(query, tall) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(query + '|' + (tall ? 'tall' : 'post')));
+  return 'foto-cache-' + [...new Uint8Array(d)].slice(0, 9).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export async function searchPhotos(query, n = 8, opts = {}) {
   n = Math.max(1, Math.min(30, n | 0 || 8));
   const tall = !!opts.tall, keys = opts.keys || {};
   const queries = String(query).split('|').map((s) => s.trim()).filter(Boolean).slice(0, 4);
+  // Cache: mesma cena não busca de novo (Openverse anônimo limita requisições: 429).
+  // Fresco por 7 dias; vencido ainda serve de reserva quando os bancos limitam.
+  const ck = await cacheKey(queries.join('|'), tall);
+  let stale = MEM_CACHE.get(ck) || null;
+  if (!stale && opts.cache) { try { const raw = await opts.cache.get(ck); if (raw) stale = JSON.parse(raw); } catch (e) {} }
+  if (stale && Date.now() - stale.at < 7 * 24 * 3600e3 && stale.fotos.length >= Math.min(n, 6)) {
+    return { query, total: Math.min(n, stale.fotos.length), bancos: stale.bancos, candidatos: stale.candidatos, fotos: stale.fotos.slice(0, n), erros: [], nota: 'Fotos do cache (mesma cena buscada há pouco) — sem gastar requisição dos bancos.' };
+  }
   const errors = [], all = [];
-  const jobs = [];
+  // Busca econômica: uma consulta por vez, todos os bancos dela em paralelo;
+  // se já há candidatas excelentes suficientes, não gasta as outras consultas.
   for (const q of queries) {
+    const jobs = [];
     if (keys.pexels) jobs.push(pexels(q, { tall, n, key: keys.pexels }).then((r) => all.push(...r.map((f) => ({ ...f, _q: q }))), (e) => errors.push(`pexels "${q}": ${e.message}`)));
     if (keys.unsplash) jobs.push(unsplash(q, { tall, n, key: keys.unsplash }).then((r) => all.push(...r.map((f) => ({ ...f, _q: q }))), (e) => errors.push(`unsplash "${q}": ${e.message}`)));
     if (keys.pixabay) jobs.push(pixabay(q, { tall, n, key: keys.pixabay }).then((r) => all.push(...r.map((f) => ({ ...f, _q: q }))), (e) => errors.push(`pixabay "${q}": ${e.message}`)));
     jobs.push(openverse(q, { tall, n }).then((r) => all.push(...r.map((f) => ({ ...f, _q: q }))), (e) => errors.push(`openverse "${q}": ${e.message}`)));
     jobs.push(commons(q, { n }).then((r) => all.push(...r.map((f) => ({ ...f, _q: q }))), (e) => errors.push(`commons "${q}": ${e.message}`)));
+    await Promise.all(jobs);
+    const boas = all.filter((f) => scorePhoto(f, q, tall) >= QUALITY_BAR).length;
+    if (boas >= 6) break;
   }
-  await Promise.all(jobs);
   const seen = new Set(), uniq = [];
   for (const c of all) { const k = (c.url || '').split('?')[0]; const t = (c.titulo || '').toLowerCase().replace(/\W+/g, '').slice(0, 40);
     if (!k || seen.has(k) || (t && seen.has('t:' + t))) continue; seen.add(k); if (t) seen.add('t:' + t); uniq.push(c); }
@@ -194,6 +212,14 @@ export async function searchPhotos(query, n = 8, opts = {}) {
   uniq.sort((a, b) => b.qualidade - a.qualidade);
   const bancos = [...new Set(uniq.map((c) => c.banco))];
   const res = uniq.slice(0, n).map((c, i) => { const { _q, ...rest } = c; return { n: i + 1, ...rest, aviso_resolucao: c.largura && c.largura < 1080 ? `largura ${c.largura}px < 1080: sai ampliada` : '' }; });
-  return { query, total: res.length, bancos, candidatos: uniq.length, fotos: res, erros: errors,
-    nota: (keys.pexels || keys.unsplash || keys.pixabay) ? '' : 'Bancos profissionais (Pexels/Unsplash/Pixabay) sem chave no servidor: busca só no Openverse/Wikimedia, que é limitado. Com as chaves gratuitas, a qualidade sobe muito.' };
+  const nota = (keys.pexels || keys.unsplash || keys.pixabay) ? '' : 'Bancos profissionais (Pexels/Unsplash/Pixabay) sem chave no servidor: busca só no Openverse/Wikimedia, que é limitado. Com as chaves gratuitas, a qualidade sobe muito.';
+  if (!res.length && stale && stale.fotos.length) {
+    return { query, total: Math.min(n, stale.fotos.length), bancos: stale.bancos, candidatos: stale.candidatos, fotos: stale.fotos.slice(0, n), erros: errors, nota: 'Bancos limitaram as requisições agora; usando as fotos em cache desta cena.' };
+  }
+  if (res.length) {
+    const entry = { at: Date.now(), bancos, candidatos: uniq.length, fotos: uniq.slice(0, 30).map((c) => { const { _q, ...rest } = c; return rest; }) };
+    MEM_CACHE.set(ck, entry);
+    if (opts.cache) { try { await opts.cache.put(ck, JSON.stringify(entry)); } catch (e) {} }
+  }
+  return { query, total: res.length, bancos, candidatos: uniq.length, fotos: res, erros: errors, nota };
 }

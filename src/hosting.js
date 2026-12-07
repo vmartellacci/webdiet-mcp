@@ -15,7 +15,7 @@ export async function diskStore(dir) {
   await fs.mkdir(dir, { recursive: true });
   return {
     async put(id, json) { await fs.writeFile(path.join(dir, id + '.json'), json); },
-    async get(id) { if (!/^([a-f0-9]{8,64}|ultimo-tipo-post)$/.test(id)) return null; try { return await fs.readFile(path.join(dir, id + '.json'), 'utf8'); } catch (e) { return null; } },
+    async get(id) { if (!/^([a-f0-9]{8,64}|ultimo-tipo-post|foto-cache-[a-f0-9]{18})$/.test(id)) return null; try { return await fs.readFile(path.join(dir, id + '.json'), 'utf8'); } catch (e) { return null; } },
   };
 }
 /** Loja KV no Cloudflare Worker (binding opcional SPECS). */

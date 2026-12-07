@@ -147,7 +147,7 @@ export function createServer(opts = {}) {
     },
     annotations: { title: 'Buscar fotos de licença livre', ...RO, openWorldHint: true },
   }, async ({ query, n, tall }) => {
-    const r = await searchPhotos(query, n || 12, { tall, keys: ctx.photoKeys });
+    const r = await searchPhotos(query, n || 12, { tall, keys: ctx.photoKeys, cache: ctx.store });
     const lines = r.fotos.map((f) => `${f.n}. [qualidade ${f.qualidade}/100 · ${f.banco}] ${f.titulo || '(sem título)'} — ${f.autor} · ${f.licenca} · ${f.largura}×${f.altura}\n   miniatura: ${f.thumb}\n   url: ${f.url}\n   crédito: ${f.credito}${f.aviso ? '\n   aviso: ' + f.aviso : ''}${f.aviso_resolucao ? '\n   aviso: ' + f.aviso_resolucao : ''}\n   origem: ${f.pagina}`);
     const head = (r.total ? `${r.total} fotos para "${query}" (${r.candidatos} candidatas em ${r.bancos.join(', ')}; melhores primeiro):` : `Nenhuma foto para "${query}". Tente outra consulta em inglês, mais concreta.`) + (r.nota ? '\n' + r.nota : '');
     return { content: [text([head, ...lines, r.erros.length ? 'Falhas parciais: ' + r.erros.join('; ') : ''].filter(Boolean).join('\n'))], structuredContent: r };
