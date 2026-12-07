@@ -54,7 +54,8 @@ async function graphPost(fetchImpl, path, params) {
   return j || {};
 }
 
-export async function handleInstagram(request, env, fetchImpl = fetch) {
+export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl) {
+  const wait = sleepImpl || ((ms) => new Promise((r) => setTimeout(r, ms)));
   const url = new URL(request.url);
   if (!url.pathname.startsWith('/instagram')) return null;
   const kv = env.IG_TOKENS || null;
@@ -188,22 +189,39 @@ export async function handleInstagram(request, env, fetchImpl = fetch) {
         urls.push(origin + '/instagram/media/' + id);
       }
       const token = rec.token, ig = rec.ig_user_id;
+      // Criar container pode falhar nos primeiros segundos (a imagem acabou de
+      // entrar no KV e ainda não propagou para a região que o Graph lê):
+      // tenta de novo com pausa curta. E só publica com o container FINISHED —
+      // publicar com ele IN_PROGRESS também é recusado pelo Graph.
+      async function createContainer(params) {
+        let lastErr;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            const c = await graphPost(fetchImpl, '/' + ig + '/media', { ...params, access_token: token });
+            if (!c.id) throw new Error('sem container');
+            return c.id;
+          } catch (e) { lastErr = e; if (attempt < 2) await wait(1500 * (attempt + 1)); }
+        }
+        throw lastErr;
+      }
+      async function waitFinished(containerId) {
+        for (let i = 0; i < 15; i++) {
+          const s = await graphJson(fetchImpl, '/' + containerId, { fields: 'status_code', access_token: token });
+          if (s.status_code === 'FINISHED') return;
+          if (s.status_code === 'ERROR' || s.status_code === 'EXPIRED') throw new Error('container ' + s.status_code);
+          await wait(2000);
+        }
+      }
       let creationId;
       if (urls.length === 1) {
-        const c = await graphPost(fetchImpl, '/' + ig + '/media', { image_url: urls[0], caption, media_type: 'IMAGE', access_token: token });
-        if (!c.id) throw new Error('sem container');
-        creationId = c.id;
+        creationId = await createContainer({ image_url: urls[0], caption, media_type: 'IMAGE' });
       } else {
         const children = [];
-        for (const u of urls) {
-          const c = await graphPost(fetchImpl, '/' + ig + '/media', { image_url: u, media_type: 'IMAGE', is_carousel_item: 'true', access_token: token });
-          if (!c.id) throw new Error('sem container filho');
-          children.push(c.id);
-        }
-        const c = await graphPost(fetchImpl, '/' + ig + '/media', { media_type: 'CAROUSEL', children: children.join(','), caption, access_token: token });
-        if (!c.id) throw new Error('sem container carrossel');
-        creationId = c.id;
+        for (const u of urls) children.push(await createContainer({ image_url: u, media_type: 'IMAGE', is_carousel_item: 'true' }));
+        for (const child of children) await waitFinished(child);
+        creationId = await createContainer({ media_type: 'CAROUSEL', children: children.join(','), caption });
       }
+      await waitFinished(creationId);
       const pub = await graphPost(fetchImpl, '/' + ig + '/media_publish', { creation_id: creationId, access_token: token });
       if (!pub.id) throw new Error('sem media_id');
       let postUrl = null;
@@ -212,7 +230,9 @@ export async function handleInstagram(request, env, fetchImpl = fetch) {
       await recordLastType(env.SPECS ? kvStore(env.SPECS) : null, String(fd.get('type') || ''));
       return corsJson({ post_url: postUrl, media_id: pub.id });
     } catch (e) {
-      return corsJson({ error: 'Não foi possível publicar no Instagram agora. Confira a conexão e tente de novo.' }, 502);
+      const g = e && e.body && e.body.error;
+      const detail = g && g.message ? ' Detalhe: ' + g.message + (g.code ? ' (código ' + g.code + (g.error_subcode ? '/' + g.error_subcode : '') + ')' : '') : '';
+      return corsJson({ error: 'Não foi possível publicar no Instagram agora. Confira a conexão e tente de novo.' + detail }, 502);
     }
   }
 

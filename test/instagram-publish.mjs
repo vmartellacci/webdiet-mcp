@@ -26,16 +26,17 @@ function mockKv() {
 const mediaCount = (kv) => [...kv.map.keys()].filter((k) => k.startsWith(IG_MEDIA_PREFIX)).length;
 const tokenRec = () => JSON.stringify({ ig_user_id: IG, username: 'viviomed', page_id: '111', token: LONG, obtained_at: 1 });
 
-// Graph mockado: criação de containers, publish e permalink.
-function graphFetch({ failCreate = false } = {}) {
+// Graph mockado: criação de containers, status, publish e permalink.
+function graphFetch({ failCreate = false, failCreateTimes = 0 } = {}) {
   const calls = [];
-  let childN = 0;
+  let childN = 0, creates = 0;
   const fetchImpl = async (u, opts = {}) => {
     const s = String(u); const method = opts.method || 'GET';
     const body = opts.body ? String(opts.body) : '';
     calls.push({ url: s, method, body });
     const j = (o, status = 200) => ({ ok: status < 400, status, json: async () => o });
-    if (failCreate && s.includes('/' + IG + '/media') && method === 'POST') return j({ error: { message: 'Invalid image url' } }, 400);
+    if (s.includes('status_code') && method === 'GET') return j({ status_code: 'FINISHED' });
+    if (s.includes('/' + IG + '/media') && method === 'POST') { creates++; if (failCreate || creates <= failCreateTimes) return j({ error: { message: 'Invalid image url', code: 9004 } }, 400); }
     if (s.includes('/' + IG + '/media_publish') && method === 'POST') return j({ id: 'MEDIA123' });
     if (s.includes('/' + IG + '/media') && method === 'POST') {
       if (body.includes('media_type=CAROUSEL')) return j({ id: 'CAROUSEL1' });
@@ -56,12 +57,13 @@ function publishReq(images, caption = 'Manchete *teste*') {
   return new Request('https://webdiet-mcp.vmartellacci.workers.dev/instagram/publish', { method: 'POST', body: fd });
 }
 const env = (kv, extra = {}) => ({ META_APP_ID: '123456789', META_APP_SECRET: 'segredo-do-app', IG_TOKENS: kv, ...extra });
+const noSleep = async () => {};
 
 // (A) sem token conectado: recusa em pt-BR, sem chamar o Graph, sem guardar imagem
 {
   const kv = mockKv();
   const { fetchImpl, calls } = graphFetch();
-  const r = await handleInstagram(publishReq([file('a.png')]), env(kv), fetchImpl);
+  const r = await handleInstagram(publishReq([file('a.png')]), env(kv), fetchImpl, noSleep);
   ok(r.status === 400, 'A1 sem token: 400');
   const j = await r.json();
   ok(/não conectado/i.test(j.error || ''), 'A2 sem token: erro em pt-BR diz que não está conectado');
@@ -74,7 +76,7 @@ const env = (kv, extra = {}) => ({ META_APP_ID: '123456789', META_APP_SECRET: 's
   const kv = mockKv();
   await kv.put(IG_KEY, tokenRec());
   const { fetchImpl, calls } = graphFetch();
-  const r = await handleInstagram(publishReq([file('capa.png')]), env(kv), fetchImpl);
+  const r = await handleInstagram(publishReq([file('capa.png')]), env(kv), fetchImpl, noSleep);
   ok(r.status === 200, 'B1 única: 200');
   const j = await r.json();
   ok(j.post_url === PERMALINK, 'B2 única: post_url é o permalink do Instagram');
@@ -95,7 +97,7 @@ const env = (kv, extra = {}) => ({ META_APP_ID: '123456789', META_APP_SECRET: 's
   const kv = mockKv();
   await kv.put(IG_KEY, tokenRec());
   const { fetchImpl, calls } = graphFetch();
-  const r = await handleInstagram(publishReq([file('1.png'), file('2.png')]), env(kv), fetchImpl);
+  const r = await handleInstagram(publishReq([file('1.png'), file('2.png')]), env(kv), fetchImpl, noSleep);
   ok(r.status === 200, 'C1 carrossel: 200');
   const j = await r.json();
   ok(j.post_url === PERMALINK, 'C2 carrossel: post_url é o permalink');
@@ -114,12 +116,13 @@ const env = (kv, extra = {}) => ({ META_APP_ID: '123456789', META_APP_SECRET: 's
   const kv = mockKv();
   await kv.put(IG_KEY, tokenRec());
   const { fetchImpl, calls } = graphFetch({ failCreate: true });
-  const r = await handleInstagram(publishReq([file('a.png')]), env(kv), fetchImpl);
+  const r = await handleInstagram(publishReq([file('a.png')]), env(kv), fetchImpl, noSleep);
   ok(r.status === 502, 'D1 erro do Graph: 502');
   const j = await r.json();
   ok(/não foi possível publicar/i.test(j.error || ''), 'D2 erro do Graph: erro em pt-BR');
   ok(!JSON.stringify(j).includes(LONG), 'D3 erro do Graph: sem vazar token');
   ok(!calls.some((c) => c.url.includes('media_publish')), 'D4 erro do Graph: não tentou publicar');
+  ok((j.error || '').includes('Invalid image url'), 'D5 erro do Graph: detalhe do erro aparece (diagnóstico)');
 }
 
 // (E) sem KV configurado: erro em pt-BR explicando o setup
@@ -152,6 +155,19 @@ const env = (kv, extra = {}) => ({ META_APP_ID: '123456789', META_APP_SECRET: 's
   const r = await handleInstagram(new Request('https://webdiet-mcp.vmartellacci.workers.dev/instagram/publish', { method: 'POST', body: fd }), env(kv), fetchImpl);
   ok(r.status === 400, 'G1 sem imagens: 400');
   ok(calls.length === 0, 'G2 sem imagens: nenhuma chamada ao Graph');
+}
+
+// (H) container falha na 1ª tentativa (imagem ainda propagando no KV) e a
+// retentativa publica: espera o container ficar FINISHED antes do publish
+{
+  const kv = mockKv();
+  await kv.put(IG_KEY, tokenRec());
+  const { fetchImpl, calls } = graphFetch({ failCreateTimes: 1 });
+  const r = await handleInstagram(publishReq([file('capa.jpg')]), env(kv), fetchImpl, noSleep);
+  ok(r.status === 200, 'H1 retentativa: 200 depois de falhar uma vez');
+  const j = await r.json();
+  ok(j.post_url === PERMALINK, 'H2 retentativa: publicou e devolveu o permalink');
+  ok(calls.some((c) => c.url.includes('status_code')), 'H3 retentativa: conferiu o status do container antes de publicar');
 }
 
 console.log(`instagram-publish tests OK (${n} checks)`);
