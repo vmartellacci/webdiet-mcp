@@ -8,6 +8,9 @@
 // Roda sem rede (fetch e KV mockados). node test/instagram-feed.mjs
 import assert from 'node:assert';
 import { handleInstagram, IG_KEY } from '../src/instagram.js';
+// v1.8: rotas do Instagram exigem a chave do MCP (Bearer)
+const TEST_KEY = 'chave-de-teste-1234567890';
+const AUTH = { Authorization: 'Bearer ' + TEST_KEY };
 
 let n = 0; const ok = (c, m) => { assert(c, m); n++; };
 const LONG = 'EAAC-TOKEN-LONGO-789012';
@@ -34,8 +37,8 @@ function graphFetch({ failProfile = false } = {}) {
   };
   return { fetchImpl, calls };
 }
-const req = (path) => new Request('https://webdiet-mcp.vmartellacci.workers.dev' + path);
-const env = (kv, extra = {}) => ({ META_APP_ID: '123456789', META_APP_SECRET: 'segredo-do-app', IG_TOKENS: kv, ...extra });
+const req = (path, init = {}) => new Request('https://webdiet-mcp.vmartellacci.workers.dev' + path, { ...init, headers: { ...AUTH, ...(init.headers || {}) } });
+const env = (kv, extra = {}) => ({ MCP_KEY: TEST_KEY, META_APP_ID: '123456789', META_APP_SECRET: 'segredo-do-app', IG_TOKENS: kv, ...extra });
 
 // (A) conectado: perfil + últimos posts, sem expor o token
 {

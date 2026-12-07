@@ -8,6 +8,9 @@
 // Roda sem rede (fetch e KV mockados). node test/instagram-connect.mjs
 import assert from 'node:assert';
 import { handleInstagram, IG_KEY, IG_SCOPES } from '../src/instagram.js';
+// v1.8: rotas do Instagram exigem a chave do MCP (Bearer)
+const TEST_KEY = 'chave-de-teste-1234567890';
+const AUTH = { Authorization: 'Bearer ' + TEST_KEY };
 
 let n = 0; const ok = (c, m) => { assert(c, m); n++; };
 const SHORT = 'EAAC-TOKEN-CURTO-123456';
@@ -38,8 +41,8 @@ function graphFetch({ noIg = false, failExchange = false } = {}) {
   };
   return { fetchImpl, calls };
 }
-const req = (path) => new Request('https://webdiet-mcp.vmartellacci.workers.dev' + path);
-const env = (kv, extra = {}) => ({ META_APP_ID: '123456789', META_APP_SECRET: 'segredo-do-app', IG_TOKENS: kv, ...extra });
+const req = (path, init = {}) => new Request('https://webdiet-mcp.vmartellacci.workers.dev' + path, { ...init, headers: { ...AUTH, ...(init.headers || {}) } });
+const env = (kv, extra = {}) => ({ MCP_KEY: TEST_KEY, META_APP_ID: '123456789', META_APP_SECRET: 'segredo-do-app', IG_TOKENS: kv, ...extra });
 
 // (A) connect sem App ID: página em pt-BR explicando que falta configurar, sem redirect
 {
@@ -110,7 +113,7 @@ let state;
   let r = await handleInstagram(req('/instagram/status'), env(kv));
   let j = await r.json();
   ok(j.connected === false, 'D1 status sem token: connected false');
-  ok(r.headers.get('Access-Control-Allow-Origin') === '*', 'D2 status: responde com CORS');
+  ok(r.headers.get('Access-Control-Allow-Origin') === 'https://vmartellacci.github.io', 'D2 status: CORS só do app oficial (v1.8)');
   await kv.put(IG_KEY, JSON.stringify({ ig_user_id: '999', username: 'viviomed', page_id: '111', token: LONG, obtained_at: 1 }));
   const perms = async () => ({ ok: true, status: 200, json: async () => ({ data: [] }) });
   r = await handleInstagram(req('/instagram/status'), env(kv), perms);

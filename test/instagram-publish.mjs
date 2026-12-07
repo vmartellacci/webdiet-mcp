@@ -7,6 +7,9 @@
 // Roda sem rede (fetch e KV mockados). node test/instagram-publish.mjs
 import assert from 'node:assert';
 import { handleInstagram, IG_KEY, IG_MEDIA_PREFIX } from '../src/instagram.js';
+// v1.8: rotas do Instagram exigem a chave do MCP (Bearer)
+const TEST_KEY = 'chave-de-teste-1234567890';
+const AUTH = { Authorization: 'Bearer ' + TEST_KEY };
 
 let n = 0; const ok = (c, m) => { assert(c, m); n++; };
 const LONG = 'EAAC-TOKEN-LONGO-789012';
@@ -54,9 +57,9 @@ function publishReq(images, caption = 'Manchete *teste*') {
   images.forEach((f) => fd.append('images', f));
   fd.append('caption', caption);
   fd.append('type', images.length > 1 ? 'carrossel' : 'cartao');
-  return new Request('https://webdiet-mcp.vmartellacci.workers.dev/instagram/publish', { method: 'POST', body: fd });
+  return new Request('https://webdiet-mcp.vmartellacci.workers.dev/instagram/publish', { method: 'POST', body: fd, headers: AUTH });
 }
-const env = (kv, extra = {}) => ({ META_APP_ID: '123456789', META_APP_SECRET: 'segredo-do-app', IG_TOKENS: kv, ...extra });
+const env = (kv, extra = {}) => ({ MCP_KEY: TEST_KEY, META_APP_ID: '123456789', META_APP_SECRET: 'segredo-do-app', IG_TOKENS: kv, ...extra });
 const noSleep = async () => {};
 
 // (A) sem token conectado: recusa em pt-BR, sem chamar o Graph, sem guardar imagem
@@ -152,7 +155,7 @@ const noSleep = async () => {};
   await kv.put(IG_KEY, tokenRec());
   const { fetchImpl, calls } = graphFetch();
   const fd = new FormData(); fd.append('caption', 'só texto');
-  const r = await handleInstagram(new Request('https://webdiet-mcp.vmartellacci.workers.dev/instagram/publish', { method: 'POST', body: fd }), env(kv), fetchImpl);
+  const r = await handleInstagram(new Request('https://webdiet-mcp.vmartellacci.workers.dev/instagram/publish', { method: 'POST', body: fd, headers: AUTH }), env(kv), fetchImpl);
   ok(r.status === 400, 'G1 sem imagens: 400');
   ok(calls.length === 0, 'G2 sem imagens: nenhuma chamada ao Graph');
 }
