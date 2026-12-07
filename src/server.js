@@ -196,7 +196,12 @@ export function createServer(opts = {}) {
 
   // ---- enxergar e tocar: post e Instagram direto do MCP ----
   const igBase = () => (ctx.publicUrl || 'https://webdiet-mcp.vmartellacci.workers.dev').replace(/\/$/, '');
-  const igGet = async (path) => { const r = await fetch(igBase() + path); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; };
+  // v1.8: as rotas /instagram/* exigem a chave do MCP — o próprio servidor manda a dele
+  // No Worker, um fetch para o próprio *.workers.dev volta 404 (subrequest para si mesmo): opts.igFetch chama o
+  // handler do Instagram direto, em processo. Fora do Worker (Node), vale o fetch HTTP normal.
+  const igFetch = (u, init) => (opts.igFetch ? opts.igFetch(u, init) : fetch(u, init));
+  const igHeaders = (extra) => Object.assign({}, extra || {}, opts.igKey ? { Authorization: 'Bearer ' + opts.igKey } : {});
+  const igGet = async (path) => { const r = await igFetch(igBase() + path, { headers: igHeaders() }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; };
 
   server.registerTool('ver_post', {
     title: 'Ver um post (ler link ou spec)',
@@ -267,7 +272,7 @@ export function createServer(opts = {}) {
     annotations: { title: 'Instagram: apagar post', readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   }, async ({ media_id }) => {
     try {
-      const r = await fetch(igBase() + '/instagram/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ media_id }) });
+      const r = await igFetch(igBase() + '/instagram/delete', { method: 'POST', headers: igHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ media_id }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.deleted) return { isError: true, content: [text('Não apagou: ' + (j.error || ('HTTP ' + r.status)))], structuredContent: j };
       return { content: [text(`Post ${media_id} apagado (30 dias em Excluídos recentes).`)], structuredContent: j };

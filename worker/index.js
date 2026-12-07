@@ -29,6 +29,8 @@ const json = (o, status = 200) => withCors(new Response(JSON.stringify(o), { sta
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    // Instagram da VivioMed: chave obrigatória + CORS só do app (v1.8) — antes do CORS aberto do MCP
+    if (url.pathname.startsWith('/instagram')) { const r = await handleInstagram(request, env); if (r) return r; }
     if (request.method === 'OPTIONS') return withCors(new Response(null, { status: 204 }));
     if (url.pathname === '/' || url.pathname === '/healthz') return json({ name: 'webdiet-mcp', version: VERSION, runtime: 'cloudflare-workers', streamableHttp: '/mcp', render: false, docs: 'https://github.com/vmartellacci/webdiet-mcp' });
     const m = url.pathname.match(/^\/s\/([a-f0-9]{8,64})\.json$/);
@@ -36,8 +38,6 @@ export default {
       const j = env.SPECS ? await env.SPECS.get(m[1]) : null;
       return j ? withCors(new Response(j, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=31536000, immutable' } })) : json({ error: 'spec não encontrado' }, 404);
     }
-    // Conexão Instagram da VivioMed (OAuth via Worker; não toca no MCP)
-    if (url.pathname.startsWith('/instagram')) { const r = await handleInstagram(request, env); if (r) return r; }
     // /mcp (com Authorization: Bearer <chave>) ou /mcp/<chave> (para clientes que só aceitam URL: ChatGPT, Grok)
     const pm = url.pathname.match(/^\/mcp(?:\/([A-Za-z0-9_-]{16,128}))?\/?$/);
     if (!pm) return json({ error: 'use /mcp' }, 404);
@@ -50,7 +50,7 @@ export default {
     if (request.method !== 'POST') return withCors(new Response(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: 'Use POST (servidor sem sessão)' }, id: null }), { status: 405, headers: { Allow: 'POST', 'Content-Type': 'application/json' } }));
     const server = createServer({ appUrl: env.APP_URL || undefined, jsonSchemaValidator: new CfWorkerJsonSchemaValidator(),
       store: env.SPECS ? kvStore(env.SPECS) : null, publicUrl: url.origin, githubToken: env.GITHUB_TOKEN, linkMax: +env.LINK_MAX || undefined,
-      photoKeys: { pexels: env.PEXELS_API_KEY, unsplash: env.UNSPLASH_ACCESS_KEY, pixabay: env.PIXABAY_API_KEY } });
+      igKey: env.MCP_KEY, igFetch: (u, init) => handleInstagram(new Request(u, init), env), photoKeys: { pexels: env.PEXELS_API_KEY, unsplash: env.UNSPLASH_ACCESS_KEY, pixabay: env.PIXABAY_API_KEY } });
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     await server.connect(transport);
     const res = await transport.handleRequest(request);

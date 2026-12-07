@@ -32,7 +32,29 @@ const page = (title, body) => new Response(
   '<body><h1>' + esc(title) + '</h1>' + body + '</body></html>',
   { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 const errPage = (title, body, status = 400) => { const r = page(title, body); return new Response(r.body, { status, headers: r.headers }); };
-const corsJson = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } });
+// v1.8 (segurança): CORS só para o app oficial — o navegador de qualquer outro site não lê as respostas.
+export const IG_ALLOWED_ORIGIN = 'https://vmartellacci.github.io';
+export const IG_CORS = {
+  'Access-Control-Allow-Origin': IG_ALLOWED_ORIGIN,
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Max-Age': '600',
+  Vary: 'Origin',
+};
+const corsJson = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, IG_CORS) });
+// comparação em tempo constante (não vaza o tamanho do prefixo certo)
+function safeEq(a, b) { a = String(a || ''); b = String(b || ''); if (!a || !b || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
+/** v1.8: as rotas do Instagram exigem a MESMA chave do MCP (Authorization: Bearer <chave>).
+ *  Sem MCP_KEY no servidor, falha FECHADO (nada de publicar/apagar/conectar aberto ao mundo).
+ *  Públicas só: /instagram/callback (protegida pelo state de uso único, que só nasce com a chave)
+ *  e /instagram/media/<id> (o Graph API precisa ler a imagem pela URL). */
+export function igAuthorized(request, env) {
+  if (!env || !env.MCP_KEY) return false;
+  const m = (request.headers.get('authorization') || '').match(/^Bearer\s+(\S+)\s*$/i);
+  return !!m && safeEq(m[1], env.MCP_KEY);
+}
+export const IG_PUBLIC_PATH = (p) => p === '/instagram/callback' || /^\/instagram\/media\/[A-Za-z0-9_-]+$/.test(p);
+const NOKEY_MSG = 'Falta a chave de acesso. Abra neste aparelho o link de convite do WebDiet (o mesmo do MCP) e tente de novo.';
 
 export function connectUrl({ appId, redirectUri, state, configId }) {
   // Com configuração do Login do Facebook para Empresas, o diálogo usa
@@ -93,20 +115,35 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
   const kv = env.IG_TOKENS || null;
   const origin = url.origin;
   const redirectUri = origin + '/instagram/callback';
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: IG_CORS });
+  if (!IG_PUBLIC_PATH(url.pathname) && !igAuthorized(request, env)) {
+    if (url.pathname === '/instagram/connect' && (request.method === 'GET' || request.method === 'POST')) {
+    const asJson = request.method === 'POST'; // o app chama com POST + Bearer e abre a URL devolvida (link solto não carrega a chave)
+      return errPage('Instagram da VivioMed — abra pelo app',
+        '<p>Por segurança, a conexão do Instagram só começa pelo app WebDiet posts, no aparelho que já tem o convite.</p>' +
+        '<p>Abra o app → <b>Conectar Instagram</b> → toque em <b>Conectar Instagram</b>.</p>', 401);
+    }
+    return corsJson({ error: NOKEY_MSG, code: 'unauthorized' }, 401);
+  }
 
-  if (url.pathname === '/instagram/connect' && request.method === 'GET') {
+  if (url.pathname === '/instagram/connect' && (request.method === 'GET' || request.method === 'POST')) {
+    const asJson = request.method === 'POST'; // o app chama com POST + Bearer e abre a URL devolvida (link solto não carrega a chave)
     if (!env.META_APP_ID) {
+      if (asJson) return corsJson({ error: 'Instagram ainda não configurado no servidor (falta META_APP_ID).' }, 503);
       return page('Instagram da VivioMed — falta configurar',
         '<p>Para ligar o Instagram, primeiro é preciso criar o Meta App e configurar o App ID no servidor.</p>' +
         '<p>Quem cuida do servidor: preencha <code>META_APP_ID</code> no Worker (variável no wrangler.toml) e o segredo com <code>wrangler secret put META_APP_SECRET</code>.</p>');
     }
     if (!kv) {
+      if (asJson) return corsJson({ error: 'Servidor sem armazenamento da conexão do Instagram (KV).' }, 500);
       return errPage('Instagram da VivioMed — servidor incompleto',
         '<p>O servidor ainda não tem o armazenamento (KV) da conexão do Instagram. Fale com quem cuida do servidor.</p>', 500);
     }
     const state = crypto.randomUUID();
     await kv.put(IG_STATE_PREFIX + state, '1', { expirationTtl: IG_STATE_TTL });
-    return new Response(null, { status: 302, headers: { Location: connectUrl({ appId: env.META_APP_ID, redirectUri, state, configId: env.META_CONFIG_ID }) } });
+    const dialog = connectUrl({ appId: env.META_APP_ID, redirectUri, state, configId: env.META_CONFIG_ID });
+    if (asJson) return corsJson({ url: dialog, expires_in: IG_STATE_TTL });
+    return new Response(null, { status: 302, headers: { Location: dialog } });
   }
 
   if (url.pathname === '/instagram/callback' && request.method === 'GET') {
@@ -148,7 +185,7 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
           return page('Instagram da VivioMed conectado, mas sem permissão de publicar',
             '<p>O Instagram da VivioMed foi conectado como <b>@' + esc(rec.username) + '</b>, mas ainda <b>não dá para publicar</b> por ele.</p>' +
             '<p>' + esc(missingPublishText(missing)) + '</p>' +
-            '<p><a href="' + esc(origin) + '/instagram/connect">Conectar de novo</a> (depois de salvar a permissão na configuração).</p>');
+            '<p>Depois de salvar a permissão na configuração, volte ao app e toque em <b>Reconectar Instagram</b>.</p>');
         }
         return page('Instagram da VivioMed conectado ✓',
           '<p>O Instagram da VivioMed foi conectado como <b>@' + esc(rec.username) + '</b>.</p>' +
