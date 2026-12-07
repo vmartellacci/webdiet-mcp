@@ -16,7 +16,11 @@ Nada é publicado no Instagram. O link abre o app para você revisar, ajustar e 
 | `read_article(id ou text)` | Lê o artigo por DOI, PMID, PMCID ou link, ou pelo texto colado de um PDF. Quando o artigo é aberto (PMC), traz o **texto completo**. Devolve a citação pronta, a etiqueta da capa, o desenho do estudo e **trechos literais**: n, duração, população, intervenção, resultados com números e IC, e limitações. Também devolve a lista de números do artigo, para a IA não inventar nenhum. |
 | `create_post(type, spec, article, …)` | **O caminho feliz.** Recebe o texto em pt-BR e o artigo e, sozinho: escolhe a **foto de licença livre**, escolhe o layout, completa a etiqueta e o slide de fonte com a citação, **confere se cada texto cabe** (o erro diz o campo e quanto cortar) e **confere se os números batem com o artigo**. Depois devolve o **link do app** e a **legenda**. Se você mandar só o artigo, ele devolve um rascunho pré-preenchido para a IA escrever. |
 | `search_photos(query, n)` | Busca fotos CC0, CC BY e CC BY-SA no Openverse e no Wikimedia Commons, já com o crédito pronto. |
-| `render_post(type, spec, format)` | Mostra a prévia das lâminas como imagem, com o mesmo desenhador do app. Só funciona onde há Chromium (no seu PC ou na versão Docker). |
+| `render_post(link ou type+spec, png)` | Devolve as **artes finais** (JPEG 1080 para o Instagram; PNG se pedir), desenhadas pelo [motor de imagens do PC do Victor](motor/README.md) com o mesmo código do app (pixel a pixel igual ao Exportar). Com o motor desligado, devolve o link do app. |
+| `status_motor` | Diz se o motor de imagens está ligado (e a versão do app que ele usa). Com ele ligado, o `create_post` já devolve as artes finais junto com o link. |
+| `ver_post(link ou spec)` / `editar_post(link, alteracoes)` | Lê um post já criado (tipo, resumo, foto, legenda, spec) e edita sem recriar, devolvendo um link novo. Só busca specs em endereços permitidos (o próprio Worker, o app e gists do Victor). |
+| `ultimo_tipo_post` | Diz o tipo do último post e sugere o próximo na rotação carrossel → cartão → texto. |
+| `instagram_status` / `instagram_feed` / `instagram_apagar_post` | Estado da conexão da @vivio.med, perfil e posts recentes, e apagar um post (só com confirmação "APAGAR" e só se o post for da @vivio.med). **Publicar não é ferramenta do MCP**: só pelo botão Publicar do app, com a aprovação do Victor. |
 | `webdiet_style_guide` | Traz a marca, o estilo editorial (inspirado no @ofitfeed), as regras de texto, o esquema do spec e os limites de tamanho. |
 | `caption_template` | Monta a legenda no padrão WebDiet. O `create_post` já devolve a legenda pronta. |
 
@@ -216,6 +220,7 @@ O `cloudflared` gera uma URL `https://….trycloudflare.com` sem pedir conta. El
 | `LINK_MAX` | A partir de quantos caracteres o link é encurtado (padrão 6000) |
 | `CHROME_PATH` | Caminho do Chrome/Chromium para `render_post` |
 | `WEBDIET_NO_RENDER=1` | Desliga a prévia em imagem |
+| `MOTOR_SECRET` (Worker) | Segredo compartilhado com o motor de imagens do PC (`npx wrangler secret put MOTOR_SECRET`). Sem ele, o motor fica desligado e tudo funciona como link. |
 | `LOCAL_MODEL`, `LOCAL_MODEL_URL`, `LOCAL_MODEL_PROVIDER` | Modelo local do `npm run local` (ver [LOCAL.md](LOCAL.md)) |
 
 ---
