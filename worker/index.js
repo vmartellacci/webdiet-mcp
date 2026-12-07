@@ -49,7 +49,8 @@ export default {
     if (!allow(ip, +env.RATE_PER_MIN || 120)) return json({ jsonrpc: '2.0', error: { code: -32029, message: 'muitas chamadas; espere um minuto' }, id: null }, 429);
     if (request.method !== 'POST') return withCors(new Response(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: 'Use POST (servidor sem sessão)' }, id: null }), { status: 405, headers: { Allow: 'POST', 'Content-Type': 'application/json' } }));
     const server = createServer({ appUrl: env.APP_URL || undefined, jsonSchemaValidator: new CfWorkerJsonSchemaValidator(),
-      store: env.SPECS ? kvStore(env.SPECS) : null, publicUrl: url.origin, githubToken: env.GITHUB_TOKEN, linkMax: +env.LINK_MAX || undefined });
+      store: env.SPECS ? kvStore(env.SPECS) : null, publicUrl: url.origin, githubToken: env.GITHUB_TOKEN, linkMax: +env.LINK_MAX || undefined,
+      photoKeys: { pexels: env.PEXELS_API_KEY, unsplash: env.UNSPLASH_ACCESS_KEY, pixabay: env.PIXABAY_API_KEY } });
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     await server.connect(transport);
     const res = await transport.handleRequest(request);

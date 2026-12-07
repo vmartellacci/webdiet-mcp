@@ -9,7 +9,7 @@ import { makeRenderer, findChrome, closeRenderer } from '../src/render-node.js';
 
 const appUrl = process.env.APP_URL || undefined;
 const renderer = !process.env.WEBDIET_NO_RENDER && findChrome() ? makeRenderer({ appUrl }) : null;
-const server = createServer({ appUrl, renderer, githubToken: process.env.GITHUB_TOKEN, linkMax: +process.env.LINK_MAX || undefined });
+const server = createServer({ appUrl, renderer, githubToken: process.env.GITHUB_TOKEN, linkMax: +process.env.LINK_MAX || undefined, photoKeys: { pexels: process.env.PEXELS_API_KEY, unsplash: process.env.UNSPLASH_ACCESS_KEY, pixabay: process.env.PIXABAY_API_KEY } });
 await server.connect(new StdioServerTransport());
 console.error(`webdiet-mcp (stdio) pronto · prévia em imagem: ${renderer ? 'ligada' : 'desligada (sem Chrome)'}`);
 const bye = async () => { await closeRenderer(); process.exit(0); };

@@ -3,7 +3,8 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { TYPES, validate, summarize } from './schema.js';
-import { buildLink, DEFAULT_APP_URL } from './link.js';
+import { buildLink, buildSpecUrlLink, decodeSpec, DEFAULT_APP_URL } from './link.js';
+import { hostSpec, DEFAULT_LINK_MAX } from './hosting.js';
 import { searchPhotos } from './photos.js';
 import { searchArticles, readArticle } from './articles.js';
 import { createPost } from './compose.js';
@@ -20,7 +21,7 @@ export const CREATE_POST_INPUT = {
   spec: z.record(z.string(), z.any()).optional().describe('Spec no esquema de webdiet_style_guide (capa, slides, foto, credito…). Pode omitir etiqueta, citação, foto e layout.'),
   article: z.union([z.string(), z.record(z.string(), z.any())]).optional().describe('DOI, PMID, PMCID ou URL do artigo, ou o objeto devolvido por read_article'),
   photo: z.string().optional().describe('URL https da foto escolhida (desliga a escolha automática)'),
-  photo_query: z.string().optional().describe('Cena em inglês para a foto automática, ex.: "woman lifting dumbbells gym"'),
+  photo_query: z.string().optional().describe('OBRIGATÓRIO na prática: a CENA concreta em inglês para a foto (quem + fazendo o quê + onde, combinando com o público do estudo), ex.: "elderly woman lifting dumbbells gym". O MCP busca em todos os bancos, pontua e escolhe a melhor; foto abaixo da barra de qualidade não entra.'),
   auto_photo: z.boolean().optional().describe('Escolher foto sozinho quando não houver (padrão true)'),
   check_render: z.boolean().optional().describe('Conferir o caber renderizando (padrão true onde há Chromium)'),
   caption: z.record(z.string(), z.any()).optional().describe('Sobrescreve campos da legenda (gancho, pratica, hashtags, alt…)'),
@@ -35,6 +36,36 @@ export async function ultimoTipoPost(store) {
   return { ultimo_tipo: ultimo, sugestao: proximoTipo(ultimo), tem_historico: !!ultimo };
 }
 
+
+/** Lê um post a partir do link do app (#tipo?spec=… ou #tipo?specUrl=…) ou de um spec. */
+export async function parsePostLink(link, spec) {
+  if (spec && typeof spec === 'object') return { type: null, spec };
+  const m = String(link || '').match(/#(carrossel|cartao|texto)\?([^\s]+)/);
+  if (!m) throw new Error('link não reconhecido: cole o link do app (#carrossel?spec=… ou #carrossel?specUrl=…) ou passe o spec');
+  const params = new URLSearchParams(m[2]);
+  if (params.get('spec')) return { type: m[1], spec: decodeSpec(params.get('spec')) };
+  if (params.get('specUrl')) {
+    const r = await fetch(params.get('specUrl'));
+    if (!r.ok) throw new Error('não consegui baixar o spec do link (HTTP ' + r.status + ')');
+    return { type: m[1], spec: await r.json() };
+  }
+  throw new Error('link sem spec nem specUrl');
+}
+
+/** Aplica alterações num spec (merge profundo; null apaga o campo; arrays substituem). */
+export function patchSpec(spec, patch) {
+  const out = JSON.parse(JSON.stringify(spec || {}));
+  const merge = (dst, src) => {
+    for (const [k, v] of Object.entries(src || {})) {
+      if (v === null) { delete dst[k]; continue; }
+      if (v && typeof v === 'object' && !Array.isArray(v) && dst[k] && typeof dst[k] === 'object' && !Array.isArray(dst[k])) merge(dst[k], v);
+      else dst[k] = JSON.parse(JSON.stringify(v));
+    }
+    return dst;
+  };
+  return merge(out, patch);
+}
+
 /**
  * createServer({ appUrl, renderer, store, publicUrl, githubToken, linkMax, jsonSchemaValidator })
  *  renderer: async (type, spec, { format, imageType, maxWidth, checkFit }) => [{ mime, data, width, height, info }]  (só onde há Chromium)
@@ -42,11 +73,11 @@ export async function ultimoTipoPost(store) {
  */
 export function createServer(opts = {}) {
   const appUrl = opts.appUrl || DEFAULT_APP_URL;
-  const ctx = { appUrl, renderer: opts.renderer, store: opts.store, publicUrl: opts.publicUrl, githubToken: opts.githubToken, linkMax: opts.linkMax };
+  const ctx = { appUrl, renderer: opts.renderer, store: opts.store, publicUrl: opts.publicUrl, githubToken: opts.githubToken, linkMax: opts.linkMax, photoKeys: opts.photoKeys || {} };
   const server = new McpServer(
     { name: 'webdiet-posts', title: 'WebDiet posts', version: VERSION, websiteUrl: 'https://github.com/vmartellacci/webdiet-mcp' },
     {
-      instructions: 'Transforma artigos científicos (nutrição, endocrinologia) em posts de Instagram já no design do app WebDiet posts. O TEMA É VIVIOMED, SEMPRE — só use outro tema (WebDiet) se o usuário pedir explicitamente. Antes de gerar qualquer post, pergunte ao usuário o tipo de post (carrossel científico, post com cartão ou texto no traço) e o visual — layout (Sobre a foto, Cartão, Faixa ou Tipográfico), variante (Grafite, Lima, Verde ou Claro) e formato (Post 1080×1350 ou Story 1080×1920; Quadrado só no texto no traço); só gere depois da resposta — nunca assuma o formato nem o mesmo visual. INTERCALE O TIPO: antes de perguntar o formato, consulte ultimo_tipo_post e SUGIRA um tipo diferente do último (rotação carrossel → cartão → texto → carrossel) — nunca o mesmo tipo duas vezes seguidas; se o usuário escolher outro, respeite; se não escolher, use a sugestão. Se o usuário não escolher o visual, varie a cada post (o servidor varia sozinho quando o spec não traz o visual). Fluxo: search_articles ou read_article → escreva o spec em pt-BR com webdiet_style_guide (com "tema"/"theme" = "viviomed", só outro se o usuário pedir) → create_post com o parâmetro "tema" (escolhe a foto, confere tamanho e números, devolve link + legenda). VIVIOMED JÁ É O FORMATO: quando o tema é VivioMed, NÃO pergunte as regras da marca (cores, tom, hashtags) e NÃO descreva o post como WebDiet — a identidade VivioMed (cores, fontes, logo) é aplicada pelo app, sozinha, a partir do tema; você só escreve o conteúdo e passa "tema": "viviomed" no spec e no create_post. Nunca use @webdiet.com.br nem #webdiet num post VivioMed. NENHUM formato é o padrão — nunca chame o carrossel de padrão nem o assuma. Só números do artigo. Nada é publicado: o link abre o app para revisão humana.',
+      instructions: 'Transforma artigos científicos (nutrição, endocrinologia) em posts de Instagram já no design do app WebDiet posts. O TEMA É VIVIOMED, SEMPRE — só use outro tema (WebDiet) se o usuário pedir explicitamente. Antes de gerar qualquer post, pergunte ao usuário o tipo de post (carrossel científico, post com cartão ou texto no traço) e o visual — layout (Sobre a foto, Cartão, Faixa ou Tipográfico), variante (Grafite, Lima, Verde ou Claro) e formato (Post 1080×1350 ou Story 1080×1920; Quadrado só no texto no traço); só gere depois da resposta — nunca assuma o formato nem o mesmo visual. INTERCALE O TIPO: antes de perguntar o formato, consulte ultimo_tipo_post e SUGIRA um tipo diferente do último (rotação carrossel → cartão → texto → carrossel) — nunca o mesmo tipo duas vezes seguidas; se o usuário escolher outro, respeite; se não escolher, use a sugestão. Se o usuário não escolher o visual, varie a cada post (o servidor varia sozinho quando o spec não traz o visual). Fluxo: search_articles ou read_article → escreva o spec em pt-BR com webdiet_style_guide (com "tema"/"theme" = "viviomed", só outro se o usuário pedir) → create_post com o parâmetro "tema" (escolhe a foto, confere tamanho e números, devolve link + legenda). VIVIOMED JÁ É O FORMATO: quando o tema é VivioMed, NÃO pergunte as regras da marca (cores, tom, hashtags) e NÃO descreva o post como WebDiet — a identidade VivioMed (cores, fontes, logo) é aplicada pelo app, sozinha, a partir do tema; você só escreve o conteúdo e passa "tema": "viviomed" no spec e no create_post. Nunca use @webdiet.com.br nem #webdiet num post VivioMed. NENHUM formato é o padrão — nunca chame o carrossel de padrão nem o assuma. Só números do artigo. Nada é publicado sem o toque de aprovação do usuário no app. FOTO EXCELENTE, SEMPRE: passe photo_query com a CENA concreta em inglês (quem + fazendo o quê + onde, ex.: "elderly woman lifting dumbbells gym") — o MCP busca em todos os bancos (Pexels, Unsplash, Pixabay, Openverse, Wikimedia), pontua cada candidata e ESCOLHE a melhor sozinho; foto abaixo da barra de qualidade não entra e o post sai tipográfico. Nunca aceite foto ruim, genérica ou que não combine com o público do estudo; se as alternativas forem melhores, troque. O MCP ENXERGA E EDITA: ver_post lê um link/spec, editar_post aplica alterações e devolve link novo, instagram_status/instagram_feed mostram a conta e os posts, instagram_apagar_post apaga com confirmação explícita do usuário.',
       ...(opts.jsonSchemaValidator ? { jsonSchemaValidator: opts.jsonSchemaValidator } : {}),
     },
   );
@@ -108,7 +139,7 @@ export function createServer(opts = {}) {
 
   server.registerTool('search_photos', {
     title: 'Buscar fotos de licença livre',
-    description: 'Busca fotos de licença livre (CC0, domínio público, CC BY, CC BY-SA; sem NC/ND) no Openverse e no Wikimedia Commons, sem chave. Devolve opções numeradas com url (use em "foto" ou em "photo" do create_post), thumb, autor, licença, página de origem e o crédito pronto. Consultas em inglês, de cena; separe várias com "|". O create_post já escolhe uma sozinho se você não passar foto.',
+    description: 'Busca fotos EXCELENTES em todos os bancos ao mesmo tempo: Pexels, Unsplash e Pixabay (bancos profissionais, quando as chaves estão no servidor) + Openverse e Wikimedia Commons (licença livre). Cada candidata vem pontuada (qualidade 0-100: banco, relevância da cena, resolução, corte para o formato) e as melhores vêm primeiro, com url, thumb, banco, autor, licença e crédito pronto. Consulta em inglês, CENA concreta (quem + fazendo o quê + onde); separe várias com "|". O create_post já busca e escolhe a melhor sozinho — use esta ferramenta para comparar alternativas.',
     inputSchema: {
       query: z.string().min(2).max(200).describe('Ex.: "woman lifting dumbbells gym|strength training"'),
       n: z.number().int().min(1).max(20).optional().describe('Quantas opções (padrão 8)'),
@@ -116,9 +147,9 @@ export function createServer(opts = {}) {
     },
     annotations: { title: 'Buscar fotos de licença livre', ...RO, openWorldHint: true },
   }, async ({ query, n, tall }) => {
-    const r = await searchPhotos(query, n || 8, { tall });
-    const lines = r.fotos.map((f) => `${f.n}. ${f.titulo || '(sem título)'} — ${f.autor} · ${f.licenca} · ${f.largura}×${f.altura}\n   miniatura: ${f.thumb}\n   url: ${f.url}\n   crédito: ${f.credito}${f.aviso ? '\n   aviso: ' + f.aviso : ''}${f.aviso_resolucao ? '\n   aviso: ' + f.aviso_resolucao : ''}\n   origem: ${f.pagina}`);
-    const head = r.total ? `${r.total} fotos para "${query}" (licença livre; confira a página de origem):` : `Nenhuma foto para "${query}". Tente outra consulta em inglês, mais concreta.`;
+    const r = await searchPhotos(query, n || 12, { tall, keys: ctx.photoKeys });
+    const lines = r.fotos.map((f) => `${f.n}. [qualidade ${f.qualidade}/100 · ${f.banco}] ${f.titulo || '(sem título)'} — ${f.autor} · ${f.licenca} · ${f.largura}×${f.altura}\n   miniatura: ${f.thumb}\n   url: ${f.url}\n   crédito: ${f.credito}${f.aviso ? '\n   aviso: ' + f.aviso : ''}${f.aviso_resolucao ? '\n   aviso: ' + f.aviso_resolucao : ''}\n   origem: ${f.pagina}`);
+    const head = (r.total ? `${r.total} fotos para "${query}" (${r.candidatos} candidatas em ${r.bancos.join(', ')}; melhores primeiro):` : `Nenhuma foto para "${query}". Tente outra consulta em inglês, mais concreta.`) + (r.nota ? '\n' + r.nota : '');
     return { content: [text([head, ...lines, r.erros.length ? 'Falhas parciais: ' + r.erros.join('; ') : ''].filter(Boolean).join('\n'))], structuredContent: r };
   });
 
@@ -161,6 +192,87 @@ export function createServer(opts = {}) {
       } catch (e) { return { isError: true, content: [text('Não consegui renderizar: ' + e.message + '. Use o link do create_post.')] }; }
     });
   }
+
+
+  // ---- enxergar e tocar: post e Instagram direto do MCP ----
+  const igBase = () => (ctx.publicUrl || 'https://webdiet-mcp.vmartellacci.workers.dev').replace(/\/$/, '');
+  const igGet = async (path) => { const r = await fetch(igBase() + path); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; };
+
+  server.registerTool('ver_post', {
+    title: 'Ver um post (ler link ou spec)',
+    description: 'Enxerga um post já criado: recebe o link do app (#carrossel?spec=… ou specUrl) ou o spec, e devolve tipo, resumo, foto/crédito, legenda embutida e o spec completo — para conferir e decidir edições sem abrir o app.',
+    inputSchema: { link: z.string().optional().describe('Link do app devolvido pelo create_post'), spec: z.record(z.string(), z.any()).optional() },
+    annotations: { title: 'Ver um post', ...RO, openWorldHint: true },
+  }, async ({ link, spec }) => {
+    try {
+      const r = await parsePostLink(link, spec);
+      const type = r.type || (r.spec.text ? 'texto' : r.spec.slides ? 'carrossel' : 'cartao');
+      const v = validate(type, r.spec, { fit: false });
+      const out = { type, summary: summarize(type, v.spec || r.spec), foto: r.spec.foto || null, credito: r.spec.credito || null, legenda: r.spec.legenda || null, valido: v.ok, erros: v.errors || [], spec: r.spec };
+      return { content: [text(`${type}: ${out.summary}\nFoto: ${out.foto || '(sem foto)'}\nCrédito: ${out.credito || '—'}\nSpec:\n${asJson(r.spec)}`)], structuredContent: out };
+    } catch (e) { return { isError: true, content: [text('Não consegui ver o post: ' + e.message)] }; }
+  });
+
+  server.registerTool('editar_post', {
+    title: 'Editar um post (link novo)',
+    description: 'Edita um post existente sem recriar do zero: recebe o link do app (ou spec) + "alteracoes" (merge profundo; null apaga um campo; arrays substituem, ex.: slides inteiros) e devolve o link novo já editado, validado. Ex.: trocar headline, foto (url de search_photos), layout, variante, legenda. Nada é publicado.',
+    inputSchema: {
+      link: z.string().optional(), spec: z.record(z.string(), z.any()).optional(),
+      type: z.enum(TYPES).optional().describe('Só se o link não disser o tipo'),
+      alteracoes: z.record(z.string(), z.any()).describe('Campos a mudar, ex.: {"capa":{"headline":"Nova *manchete*"},"layout":"cartao"}'),
+    },
+    annotations: { title: 'Editar um post', ...RO, openWorldHint: true },
+  }, async ({ link, spec, type, alteracoes }) => {
+    try {
+      const r = await parsePostLink(link, spec);
+      const t = type || r.type || (r.spec.text ? 'texto' : r.spec.slides ? 'carrossel' : 'cartao');
+      const novo = patchSpec(r.spec, alteracoes);
+      const v = validate(t, novo);
+      if (!v.ok) return { isError: true, content: [text('Edição inválida:\n- ' + v.errors.join('\n- '))], structuredContent: { errors: v.errors, spec: novo } };
+      let url = buildLink(t, v.spec, appUrl), via = 'spec';
+      if (url.length > (ctx.linkMax || DEFAULT_LINK_MAX)) {
+        const h = await hostSpec(v.spec, { store: ctx.store, publicUrl: ctx.publicUrl, githubToken: ctx.githubToken });
+        if (h && h.url) { url = buildSpecUrlLink(t, h.url, appUrl); via = 'specUrl/' + h.via; }
+      }
+      return { content: [text(`Post editado (${t}): ${summarize(t, v.spec)}\nLink novo: ${url}\nNada foi publicado.`)],
+        structuredContent: { type: t, link: url, link_via: via, summary: summarize(t, v.spec), warnings: v.warnings, spec: v.spec } };
+    } catch (e) { return { isError: true, content: [text('Não consegui editar: ' + e.message)] }; }
+  });
+
+  server.registerTool('instagram_status', {
+    title: 'Instagram: status da conexão',
+    description: 'Mostra se a @vivio.med está conectada e se o token pode publicar e apagar (can_publish / missing_permissions). Consulte antes de prometer publicar ou apagar.',
+    inputSchema: {}, annotations: { title: 'Instagram: status', ...RO, openWorldHint: true },
+  }, async () => {
+    try { const j = await igGet('/instagram/status');
+      return { content: [text(j.connected ? `Conectado como @${j.username}. Publicar: ${j.can_publish ? 'sim' : 'NÃO'}${j.missing_permissions && j.missing_permissions.length ? ' — falta: ' + j.missing_permissions.join(', ') : ''}.` : 'Instagram não conectado.')], structuredContent: j };
+    } catch (e) { return { isError: true, content: [text('Não consegui ler o status: ' + e.message)] }; }
+  });
+
+  server.registerTool('instagram_feed', {
+    title: 'Instagram: ver perfil e posts',
+    description: 'Enxerga a @vivio.med: perfil, número de posts e os posts recentes com id, tipo, permalink e legenda — os ids servem para instagram_apagar_post.',
+    inputSchema: {}, annotations: { title: 'Instagram: feed', ...RO, openWorldHint: true },
+  }, async () => {
+    try { const j = await igGet('/instagram/feed');
+      const lines = (j.media || []).map((m) => `- ${m.id} · ${m.media_type} · ${m.permalink}\n  ${(m.caption || '').split('\n')[0]}`);
+      return { content: [text(`@${j.profile.username} · ${j.profile.media_count} post(s)\n${lines.join('\n') || '(nenhum post)'}`)], structuredContent: j };
+    } catch (e) { return { isError: true, content: [text('Não consegui ler o feed: ' + e.message)] }; }
+  });
+
+  server.registerTool('instagram_apagar_post', {
+    title: 'Instagram: apagar um post',
+    description: 'Apaga um post da @vivio.med pela API (vai para Excluídos recentes por 30 dias). SÓ chame depois que o usuário confirmar explicitamente qual post apagar, passando confirmacao: "APAGAR". Pegue o media_id em instagram_feed.',
+    inputSchema: { media_id: z.string().describe('Id do post (instagram_feed)'), confirmacao: z.literal('APAGAR').describe('Só depois da confirmação explícita do usuário') },
+    annotations: { title: 'Instagram: apagar post', readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  }, async ({ media_id }) => {
+    try {
+      const r = await fetch(igBase() + '/instagram/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ media_id }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.deleted) return { isError: true, content: [text('Não apagou: ' + (j.error || ('HTTP ' + r.status)))], structuredContent: j };
+      return { content: [text(`Post ${media_id} apagado (30 dias em Excluídos recentes).`)], structuredContent: j };
+    } catch (e) { return { isError: true, content: [text('Não consegui apagar: ' + e.message)] }; }
+  });
 
   server.registerTool('caption_template', {
     title: 'Modelo de legenda WebDiet',

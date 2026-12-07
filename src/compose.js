@@ -2,7 +2,7 @@
 // checagem de números contra o artigo, link do app (ou specUrl) e legenda pronta.
 import { validate, summarize, TYPE_TITLES, FIT } from './schema.js';
 import { buildLink, buildSpecUrlLink } from './link.js';
-import { searchPhotos, scoreAudience } from './photos.js';
+import { searchPhotos, scoreAudience, QUALITY_BAR } from './photos.js';
 import { readArticle, numbersIn } from './articles.js';
 import { captionTemplate } from './style.js';
 import { hostSpec, recordLastType, DEFAULT_LINK_MAX } from './hosting.js';
@@ -62,9 +62,10 @@ export function photoFallbacks(a, spec) {
 }
 
 export function pickPhoto(fotos, tall, audience) {
-  const ok = fotos.filter((f) => f.largura >= 1080 || (tall && f.altura >= 1350));
-  const pref = (f) => (/CC0|PDM|public domain/i.test(f.licenca) ? 0.2 : /BY-SA/i.test(f.licenca) ? -0.1 : 0);
-  const pool = (ok.length ? ok : fotos).map((f, i) => ({ f, s: -i * 0.05 + pref(f) + (tall ? (f.altura > f.largura ? 0.2 : 0) : (f.largura / f.altura < 1.05 && f.largura / f.altura > 0.6 ? 0.15 : 0)) + scoreAudience(f, audience) }));
+  // Barra de qualidade (Victor, 2026-12-07): foto abaixo da barra NÃO vira capa.
+  // Sem candidata excelente, devolve null e o post sai tipográfico — nunca foto ruim.
+  const ok = fotos.filter((f) => (f.qualidade == null || f.qualidade >= QUALITY_BAR) && (f.largura >= 1080 || f.altura >= 1350));
+  const pool = ok.map((f, i) => ({ f, s: (f.qualidade || 60) + scoreAudience(f, audience) * 40 - i * 0.5 }));
   pool.sort((a, b) => b.s - a.s);
   return pool.length ? pool[0].f : null;
 }
@@ -221,10 +222,12 @@ export async function createPost(input, ctx = {}) {
       const tall = (spec.formato || spec.format) === 'story' || type === 'texto';
       const tries = [q0, ...(input.photo_query ? [] : photoFallbacks(art, spec))].filter((x, i, a) => x && a.indexOf(x) === i).slice(0, 3);
       let q = q0, r = { fotos: [] };
-      for (q of tries) { r = await searchPhotos(q, 8, { tall }); chosen = pickPhoto(r.fotos, tall, audience); if (chosen) break; }
-      alternatives = r.fotos.filter((f) => f !== chosen).slice(0, 4).map((f) => ({ url: f.url, thumb: f.thumb, credito: f.credito, licenca: f.licenca }));
-      if (chosen) { applyPhotoChoice(spec, chosen); notes.push(`Foto escolhida automaticamente para "${q}": ${chosen.credito} (${chosen.pagina}).${chosen.exige_credito ? ' O crédito vai também na capa.' : ''} Para trocar, chame de novo com "photo" = url de uma das alternativas ou com "photo_query" em inglês.`); }
-      else notes.push(`Nenhuma foto livre para "${q0}"; passe "photo_query" em inglês, mais concreta (ex.: "woman lifting dumbbells gym").`);
+      for (q of tries) { r = await searchPhotos(q, 20, { tall, keys: ctx.photoKeys }); chosen = pickPhoto(r.fotos, tall, audience); if (chosen) break; }
+      alternatives = r.fotos.filter((f) => f !== chosen).slice(0, 6).map((f) => ({ url: f.url, thumb: f.thumb, credito: f.credito, licenca: f.licenca, banco: f.banco, qualidade: f.qualidade }));
+      if (chosen) { applyPhotoChoice(spec, chosen);
+        // regra do Unsplash: registrar o uso da foto escolhida (best-effort)
+        if (chosen.download_location && ctx.photoKeys && ctx.photoKeys.unsplash) fetch(chosen.download_location, { headers: { Authorization: 'Client-ID ' + ctx.photoKeys.unsplash } }).catch(() => {}); notes.push(`Foto escolhida pelo MCP para "${q}": ${chosen.banco || chosen.fonte}, qualidade ${chosen.qualidade}/100 — ${chosen.credito} (${chosen.pagina}).${chosen.exige_credito ? ' O crédito vai também na capa.' : ''} Para trocar, chame de novo com "photo" = url de uma das alternativas ou com outra "photo_query" em inglês.`); }
+      else notes.push(`Nenhuma foto EXCELENTE para "${q0}" (barra de qualidade ${QUALITY_BAR}/100) — o post sai sem foto, tipográfico, em vez de foto ruim. Passe "photo_query" em inglês, cena concreta (ex.: "woman lifting dumbbells gym"), ou confira as alternativas.`);
     } catch (e) { notes.push('busca de foto falhou: ' + e.message); }
   }
   // visual: o que o modelo não escolheu varia por post (hash da manchete), em vez do combo fixo

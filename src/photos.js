@@ -1,17 +1,26 @@
-// Busca de fotos de licença livre (sem chave de API): Openverse + Wikimedia Commons.
-// Só entram CC0, domínio público, CC BY e CC BY-SA (NC e ND ficam fora: a arte recorta e põe texto por cima).
-// Usa só fetch, então roda igual em Node 18+ e no Cloudflare Workers.
-const UA = 'webdiet-mcp/1.0 (https://github.com/vmartellacci/webdiet-mcp; uso editorial WebDiet)';
-const BAD = /diagram|flow ?chart|chart|graph|table|figure|fig\.|logo|map|screenshot|forest plot|svg|infographic|poster|scheme/i;
+// Busca de fotos EXCELENTES para a capa (pedido do Victor, 2026-12-07: "os bancos
+// de imagens têm que ser EXCELENTES; ainda acho ruins, limitados").
+// Bancos profissionais primeiro — Pexels, Unsplash e Pixabay, quando as chaves
+// gratuitas estão no servidor (PEXELS_API_KEY / UNSPLASH_ACCESS_KEY / PIXABAY_API_KEY);
+// sem chave, Openverse (só fotografia, tamanho grande) + Wikimedia Commons.
+// A escolha é do MCP, aqui: muitos candidatos, nota de qualidade (banco, relevância
+// da cena, resolução, corte para 4:5/9:16, licença) e uma barra mínima — foto abaixo
+// da barra NÃO entra; melhor post tipográfico do que foto ruim.
+// Só fetch: roda igual em Node 18+ e no Cloudflare Workers.
+const UA = 'webdiet-mcp/1.0 (https://github.com/vmartellacci/webdiet-mcp; uso editorial VivioMed)';
+const BAD = /diagram|flow ?chart|chart|graph|table|figure|fig\.|logo|map|screenshot|forest plot|svg|infographic|poster|scheme|watermark|mockup|illustration|cartoon|vector|clipart|collage|banner|advertis|colorized|sepia|vintage photo|black and white photo|drawing|painting|render|3d model|military|army|soldier|navy|air force|police officer|warfare|combat/i;
+
+/** Barra mínima de qualidade (0–100) para uma foto poder virar capa. */
+export const QUALITY_BAR = 55;
 
 const stripHtml = (s) => String(s || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
 const clean = (u) => String(u || '').replace(/[?&]utm_[^&#]*/g, '').replace(/\?&/, '?').replace(/\?$/, '');
 const licOk = (code) => { const parts = String(code || '').toLowerCase().split(/[-\s]/); return !parts.includes('nc') && !parts.includes('nd'); };
 
-async function getJson(url, timeoutMs = 20000) {
+async function getJson(url, { timeoutMs = 20000, headers = {} } = {}) {
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), timeoutMs);
   try {
-    const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: ctl.signal });
+    const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json', ...headers }, signal: ctl.signal });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return await r.json();
   } finally { clearTimeout(t); }
@@ -19,17 +28,58 @@ async function getJson(url, timeoutMs = 20000) {
 
 function credit(autor, fonte, licenca) { return `Foto: ${autor || 'autor não informado'} / ${fonte}, ${licenca}`; }
 
+// ---- bancos profissionais (chave gratuita no servidor) ----
+async function pexels(q, { tall, n, key }) {
+  const p = new URLSearchParams({ query: q, per_page: String(Math.min(30, n * 2)), orientation: tall ? 'portrait' : 'landscape', size: 'large' });
+  const js = await getJson('https://api.pexels.com/v1/search?' + p, { headers: { Authorization: key } });
+  return (js.photos || []).map((x) => ({
+    fonte: 'pexels', banco: 'Pexels', titulo: x.alt || q, autor: x.photographer || 'autor não informado',
+    licenca: 'Pexels License', licenca_url: 'https://www.pexels.com/license/', pagina: x.url || '',
+    url: (x.src && (x.src.large2x || x.src.large || x.src.original)) || '', thumb: (x.src && x.src.medium) || '',
+    largura: x.width || 0, altura: x.height || 0, exige_credito: false,
+    credito: credit(x.photographer, 'Pexels', 'Pexels License'), atribuicao: '', aviso: '',
+  })).filter((f) => f.url);
+}
+
+async function unsplash(q, { tall, n, key }) {
+  const p = new URLSearchParams({ query: q, per_page: String(Math.min(30, n * 2)), orientation: tall ? 'portrait' : 'squarish', content_filter: 'high' });
+  const js = await getJson('https://api.unsplash.com/search/photos?' + p, { headers: { Authorization: 'Client-ID ' + key, 'Accept-Version': 'v1' } });
+  return (js.results || []).map((x) => ({
+    fonte: 'unsplash', banco: 'Unsplash', titulo: x.alt_description || x.description || q,
+    autor: (x.user && x.user.name) || 'autor não informado',
+    licenca: 'Unsplash License', licenca_url: 'https://unsplash.com/license',
+    pagina: (x.links && x.links.html) || '',
+    url: (x.urls && (x.urls.regular || x.urls.full)) || '', thumb: (x.urls && x.urls.small) || '',
+    largura: x.width || 0, altura: x.height || 0, exige_credito: false,
+    credito: credit(x.user && x.user.name, 'Unsplash', 'Unsplash License'), atribuicao: '', aviso: '',
+    download_location: (x.links && x.links.download_location) || '',
+  })).filter((f) => f.url);
+}
+
+async function pixabay(q, { tall, n, key }) {
+  const p = new URLSearchParams({ key, q, image_type: 'photo', orientation: tall ? 'vertical' : 'horizontal', per_page: String(Math.min(50, Math.max(20, n * 2))), safesearch: 'true', order: 'popular' });
+  const js = await getJson('https://pixabay.com/api/?' + p);
+  return (js.hits || []).map((x) => ({
+    fonte: 'pixabay', banco: 'Pixabay', titulo: x.tags || q, autor: x.user || 'autor não informado',
+    licenca: 'Pixabay License', licenca_url: 'https://pixabay.com/service/license-summary/', pagina: x.pageURL || '',
+    url: x.largeImageURL || x.webformatURL || '', thumb: x.webformatURL || '',
+    largura: x.imageWidth || 0, altura: x.imageHeight || 0, exige_credito: false,
+    credito: credit(x.user, 'Pixabay', 'Pixabay License'), atribuicao: '', aviso: '',
+  })).filter((f) => f.url && !BAD.test(f.titulo));
+}
+
+// ---- bancos livres sem chave ----
 async function openverse(q, { tall, n }) {
-  const p = new URLSearchParams({ q, license_type: 'commercial', mature: 'false', page_size: String(Math.min(20, Math.max(n * 2, 10))) });
-  if (tall) p.set('aspect_ratio', 'tall'); else p.set('category', 'photograph');
+  const p = new URLSearchParams({ q, license_type: 'commercial', mature: 'false', category: 'photograph', filter_dead: 'false', page_size: '20' });
+  if (tall) p.set('aspect_ratio', 'tall');
   const js = await getJson('https://api.openverse.org/v1/images/?' + p);
-  return (js.results || []).filter((x) => licOk(x.license) && x.url).map((x) => {
+  return (js.results || []).filter((x) => licOk(x.license) && x.url && !BAD.test(x.title || '')).map((x) => {
     const lic = String(x.license || '').toLowerCase(), ver = x.license_version || '';
     const licenca = lic === 'cc0' || lic === 'pdm' ? lic.toUpperCase() : `CC ${lic.toUpperCase()}${ver ? ' ' + ver : ''}`;
     const src = (x.source || x.provider || 'openverse');
     const fonte = src === 'wikimedia' ? 'Wikimedia Commons' : src.charAt(0).toUpperCase() + src.slice(1);
     return {
-      fonte: 'openverse/' + src, titulo: stripHtml(x.title), autor: stripHtml(x.creator) || 'autor não informado', licenca, licenca_url: x.license_url || '',
+      fonte: 'openverse/' + src, banco: fonte, titulo: stripHtml(x.title), autor: stripHtml(x.creator) || 'autor não informado', licenca, licenca_url: x.license_url || '',
       pagina: x.foreign_landing_url || '', url: clean(x.url), thumb: x.thumbnail || x.url, largura: x.width || 0, altura: x.height || 0,
       exige_credito: !(lic === 'cc0' || lic === 'pdm'), credito: credit(stripHtml(x.creator), fonte, licenca), atribuicao: x.attribution || '',
       aviso: lic.endsWith('sa') ? 'CC BY-SA: a arte adaptada deve seguir a mesma licença' : '',
@@ -51,9 +101,10 @@ async function commons(q, { n }) {
     if (!free || /[-\s](nc|nd)\b/.test(l)) continue;
     const autor = stripHtml((em.Artist || {}).value) || 'autor não informado';
     const titulo = stripHtml((em.ObjectName || {}).value) || String(pg.title || '').replace(/^File:/, '');
+    if (BAD.test(titulo)) continue;
     const pd = l.startsWith('cc0') || l.includes('public domain') || l.startsWith('pd');
     out.push({
-      fonte: 'commons', titulo, autor, licenca: lic, licenca_url: (em.LicenseUrl || {}).value || '', pagina: ii.descriptionurl || '',
+      fonte: 'commons', banco: 'Wikimedia Commons', titulo, autor, licenca: lic, licenca_url: (em.LicenseUrl || {}).value || '', pagina: ii.descriptionurl || '',
       url: clean(ii.thumburl || ii.url), thumb: clean(ii.thumburl || ii.url).replace(/\/\d+px-/, '/500px-'), largura: ii.thumbwidth || ii.width || 0, altura: ii.thumbheight || ii.height || 0,
       exige_credito: !pd, credito: credit(autor, 'Wikimedia Commons', lic), atribuicao: `"${titulo}" por ${autor}, ${lic}, via Wikimedia Commons (${ii.descriptionurl || ''})`,
       aviso: /\bsa\b/.test(l) ? 'CC BY-SA: a arte adaptada deve seguir a mesma licença' : '',
@@ -62,16 +113,30 @@ async function commons(q, { n }) {
   return out;
 }
 
-function score(c, tall) {
-  const w = c.largura || 0, h = c.altura || 1, asp = w / h;
-  const shape = tall ? (asp <= 0.85 ? 1 : asp <= 1.05 ? 0.8 : 0.45) : (asp >= 0.72 && asp <= 1.05 ? 1 : asp <= 1.5 ? 0.75 : 0.4);
-  const res = Math.min(1, w / 1080);
-  return shape * 0.6 + res * 0.4;
+// ---- nota de qualidade: o MCP escolhe, não o acaso da busca ----
+// Banco profissional vale mais que acervo amador; relevância = palavras da cena no
+// título/tags; resolução e corte para o formato fecham a nota.
+const BANK_RANK = { pexels: 30, unsplash: 30, pixabay: 27, 'openverse/stocksnap': 24, 'openverse/rawpixel': 24, 'openverse/flickr': 14, commons: 12, 'openverse/wikimedia': 12 };
+export function bankRank(fonte) { return BANK_RANK[fonte] != null ? BANK_RANK[fonte] : 16; }
+
+const tokens = (s) => String(s || '').toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter((w) => w.length > 2);
+export function scorePhoto(foto, query, tall) {
+  const w = foto.largura || 0, h = foto.altura || 1, asp = w / h;
+  const target = tall ? 9 / 16 : 4 / 5;
+  const crop = Math.max(0, 1 - Math.abs(Math.log(asp / target)) / Math.log(3)); // 1 = corte perfeito
+  const res = Math.min(1, Math.max(w / 1600, h / 2000));
+  const qt = [...new Set(tokens(query))];
+  const tt = new Set(tokens((foto.titulo || '') + ' ' + (foto.autor || '')));
+  const rel = qt.length ? qt.filter((t) => tt.has(t)).length / qt.length : 0.5;
+  const lic = /CC0|PDM|public domain|Pexels|Unsplash|Pixabay/i.test(foto.licenca || '') ? 5 : /BY-SA/i.test(foto.licenca || '') ? 0 : 3;
+  let s = bankRank(foto.fonte) + rel * 30 + res * 20 + crop * 15 + lic;
+  if (w && w < 1080 && h < 1350) s -= 25; // abaixo do tamanho do post: amplia e borra
+  if (BAD.test(foto.titulo || '')) s -= 40;
+  return Math.round(Math.max(0, Math.min(100, s)));
 }
 
 // A foto tem que combinar com o estudo: o público (idosos, crianças, gestantes…)
 // é o primeiro critério de adequação, antes de resolução e ordem de busca.
-// audience = chaves de populationTerms (compose.js): 'elderly', 'children', 'pregnant', 'women', 'men', 'athletes'.
 const AUDIENCE_MATCH = {
   elderly: ['elderly', 'senior', 'older adult', 'older people', 'ageing', 'aging', 'retirement', 'grandmother', 'grandfather'],
   children: ['child', 'children', 'kid', 'baby', 'infant', 'toddler', 'school'],
@@ -88,8 +153,6 @@ const AUDIENCE_AVOID = {
   men: ['woman', 'women', 'female'],
   athletes: [],
 };
-// Mais de uma pessoa no quadro (segunda pessoa na borda, casal, turma): a arte recorta
-// e a segunda pessoa vira um pedaço desfocado — penaliza forte.
 const MULTI_PERSON = /group|crowd|team|couple|two women|two men|two people|friends|family|class|audience|together/i;
 /** scoreAudience(foto, ['elderly']): +0.25 por público que bate, −0.25 por público que desencontra, −0.35 se há mais de uma pessoa. */
 export function scoreAudience(foto, audience) {
@@ -105,22 +168,32 @@ export function scoreAudience(foto, audience) {
 }
 
 /**
- * searchPhotos("strength training woman|gym dumbbells", 8, { tall:false })
- * Consultas em inglês rendem bem mais; use "|" para combinar várias.
+ * searchPhotos("woman lifting dumbbells gym|strength training", 12, { tall, keys })
+ * Busca em TODOS os bancos disponíveis ao mesmo tempo, pontua cada candidata e
+ * devolve as melhores primeiro, com "qualidade" (0–100) e "banco" em cada uma.
+ * keys: { pexels, unsplash, pixabay } — sem chave, só Openverse + Commons.
  */
 export async function searchPhotos(query, n = 8, opts = {}) {
-  n = Math.max(1, Math.min(20, n | 0 || 8));
-  const tall = !!opts.tall, queries = String(query).split('|').map((s) => s.trim()).filter(Boolean).slice(0, 4);
+  n = Math.max(1, Math.min(30, n | 0 || 8));
+  const tall = !!opts.tall, keys = opts.keys || {};
+  const queries = String(query).split('|').map((s) => s.trim()).filter(Boolean).slice(0, 4);
   const errors = [], all = [];
-  await Promise.all(queries.flatMap((q) => [
-    openverse(q, { tall, n }).then((r) => all.push(...r), (e) => errors.push(`openverse "${q}": ${e.message}`)),
-    commons(q, { n }).then((r) => all.push(...r), (e) => errors.push(`commons "${q}": ${e.message}`)),
-  ]));
+  const jobs = [];
+  for (const q of queries) {
+    if (keys.pexels) jobs.push(pexels(q, { tall, n, key: keys.pexels }).then((r) => all.push(...r.map((f) => ({ ...f, _q: q }))), (e) => errors.push(`pexels "${q}": ${e.message}`)));
+    if (keys.unsplash) jobs.push(unsplash(q, { tall, n, key: keys.unsplash }).then((r) => all.push(...r.map((f) => ({ ...f, _q: q }))), (e) => errors.push(`unsplash "${q}": ${e.message}`)));
+    if (keys.pixabay) jobs.push(pixabay(q, { tall, n, key: keys.pixabay }).then((r) => all.push(...r.map((f) => ({ ...f, _q: q }))), (e) => errors.push(`pixabay "${q}": ${e.message}`)));
+    jobs.push(openverse(q, { tall, n }).then((r) => all.push(...r.map((f) => ({ ...f, _q: q }))), (e) => errors.push(`openverse "${q}": ${e.message}`)));
+    jobs.push(commons(q, { n }).then((r) => all.push(...r.map((f) => ({ ...f, _q: q }))), (e) => errors.push(`commons "${q}": ${e.message}`)));
+  }
+  await Promise.all(jobs);
   const seen = new Set(), uniq = [];
-  for (const c of all) { const k = (c.url || '').split('?')[0]; if (!k || seen.has(k)) continue; seen.add(k); uniq.push(c); }
-  uniq.forEach((c) => { c._s = score(c, tall) + (c.fonte === 'commons' ? 0.02 : 0); });
-  // intercala as fontes para variedade e ordena por adequação ao 4:5 / 1080 px
-  uniq.sort((a, b) => b._s - a._s);
-  const res = uniq.slice(0, n).map((c, i) => { const { _s, ...rest } = c; return { n: i + 1, ...rest, aviso_resolucao: c.largura && c.largura < 1080 ? `largura ${c.largura}px < 1080: sai ampliada` : '' }; });
-  return { query, total: res.length, fotos: res, erros: errors };
+  for (const c of all) { const k = (c.url || '').split('?')[0]; const t = (c.titulo || '').toLowerCase().replace(/\W+/g, '').slice(0, 40);
+    if (!k || seen.has(k) || (t && seen.has('t:' + t))) continue; seen.add(k); if (t) seen.add('t:' + t); uniq.push(c); }
+  for (const c of uniq) c.qualidade = scorePhoto(c, c._q, tall);
+  uniq.sort((a, b) => b.qualidade - a.qualidade);
+  const bancos = [...new Set(uniq.map((c) => c.banco))];
+  const res = uniq.slice(0, n).map((c, i) => { const { _q, ...rest } = c; return { n: i + 1, ...rest, aviso_resolucao: c.largura && c.largura < 1080 ? `largura ${c.largura}px < 1080: sai ampliada` : '' }; });
+  return { query, total: res.length, bancos, candidatos: uniq.length, fotos: res, erros: errors,
+    nota: (keys.pexels || keys.unsplash || keys.pixabay) ? '' : 'Bancos profissionais (Pexels/Unsplash/Pixabay) sem chave no servidor: busca só no Openverse/Wikimedia, que é limitado. Com as chaves gratuitas, a qualidade sobe muito.' };
 }
