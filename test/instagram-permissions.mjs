@@ -80,7 +80,7 @@ const permsFetch = (granted) => async (u) => {
   const r = await handleInstagram(req('/instagram/publish', { method: 'POST', body: fd }), env(kv), fetchImpl, async () => {});
   ok(r.status === 403, 'C1 publish #10: 403');
   const j = await r.json();
-  ok(/Falta a permissão de publicar/.test(j.error), 'C2 publish #10: mensagem clara em pt-BR, sem o detalhe cru do Graph');
+  ok(/Falta permissão no Instagram/.test(j.error), 'C2 publish #10: mensagem clara em pt-BR, sem o detalhe cru do Graph');
   ok(creates === 1, 'C3 publish #10: sem retentativa (permissão não volta tentando de novo)');
 }
 
@@ -104,6 +104,44 @@ const permsFetch = (granted) => async (u) => {
   ok(!t.includes('conectado ✓'), 'D2 callback sem permissão: sem sucesso falso');
   const saved = JSON.parse(await kv.get(IG_KEY));
   ok(Array.isArray(saved.permissions) && !saved.permissions.includes('instagram_content_publish'), 'D3 callback: permissões concedidas guardadas no registro');
+}
+
+// (E) apagar post: sem instagram_manage_contents recusa com o caminho; com ela, DELETE no Graph
+{
+  const kv = mockKv(); await kv.put(IG_KEY, tokenRec());
+  const delReq = () => req('/instagram/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ media_id: '12345' }) });
+  let r = await handleInstagram(delReq(), env(kv), permsFetch(ALL.filter((p) => p !== 'instagram_manage_contents')));
+  ok(r.status === 403, 'E1 apagar sem permissão: 403');
+  let j = await r.json();
+  ok(/instagram_manage_contents/.test(j.error), 'E2 apagar sem permissão: nomeia a permissão que falta');
+
+  const calls = [];
+  const fetchImpl = async (u, opts = {}) => {
+    const s2 = String(u); calls.push((opts.method || 'GET') + ' ' + s2);
+    const jj = (o) => ({ ok: true, status: 200, json: async () => o });
+    if (s2.includes('/me/permissions')) return jj({ data: ALL.map((p) => ({ permission: p, status: 'granted' })) });
+    if (s2.includes('/12345?') && s2.includes('owner') && (opts.method || 'GET') === 'GET') return jj({ owner: { id: '999' }, id: '12345' });
+    if (s2.includes('/12345?') && opts.method === 'DELETE') return jj({ success: true });
+    throw new Error('URL não mockada: ' + s2);
+  };
+  r = await handleInstagram(delReq(), env(kv), fetchImpl);
+  j = await r.json();
+  ok(r.status === 200 && j.deleted === true && j.media_id === '12345', 'E3 apagar com permissão: deleted true');
+  ok(calls.some((c) => c.startsWith('DELETE ') && c.includes('/12345')), 'E4 apagar: DELETE /{media_id} no Graph');
+
+  // post de outra conta: não apaga
+  const fetchOther = async (u, opts = {}) => {
+    const s2 = String(u);
+    const jj = (o) => ({ ok: true, status: 200, json: async () => o });
+    if (s2.includes('/me/permissions')) return jj({ data: ALL.map((p) => ({ permission: p, status: 'granted' })) });
+    if (s2.includes('/12345?') && (opts.method || 'GET') === 'GET') return jj({ owner: { id: '555' }, id: '12345' });
+    throw new Error('não devia chamar: ' + s2);
+  };
+  r = await handleInstagram(delReq(), env(kv), fetchOther);
+  ok(r.status === 403, 'E5 apagar post de outra conta: recusa, nada apagado');
+
+  r = await handleInstagram(req('/instagram/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ media_id: 'abc' }) }), env(kv), fetchImpl);
+  ok(r.status === 400, 'E6 media_id inválido: 400');
 }
 
 console.log('instagram-permissions: ' + n + ' checks OK');

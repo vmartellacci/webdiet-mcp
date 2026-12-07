@@ -16,9 +16,10 @@ export const IG_KEY = 'instagram:viviomed';
 export const IG_MEDIA_PREFIX = 'instagram:media:'; // imagens do publish, no mesmo KV IG_TOKENS
 export const IG_STATE_PREFIX = 'instagram:state:';
 export const IG_STATE_TTL = 10 * 60; // 10 min
-export const IG_SCOPES = 'instagram_basic,instagram_content_publish,pages_read_engagement,pages_show_list';
+export const IG_SCOPES = 'instagram_basic,instagram_content_publish,instagram_manage_contents,pages_read_engagement,pages_show_list';
 export const IG_REQUIRED_PERMISSIONS = IG_SCOPES.split(',');
 export const IG_PUBLISH_PERMISSION = 'instagram_content_publish';
+export const IG_DELETE_PERMISSION = 'instagram_manage_contents';
 const GRAPH = 'https://graph.facebook.com/v21.0';
 // O diálogo OAuth mora em www.facebook.com — em graph.facebook.com o caminho
 // /dialog/oauth é lido como um objeto "dialog" e a API devolve erro (code 100).
@@ -65,13 +66,21 @@ export async function grantedPermissions(fetchImpl, token) {
 export const missingPermissions = (granted) =>
   Array.isArray(granted) ? IG_REQUIRED_PERMISSIONS.filter((p) => !granted.includes(p)) : null;
 const missingPublishText = (missing) =>
-  'Falta a permissão de publicar (' + missing.join(', ') + '). No app da Meta, abra ' +
+  'Falta permissão no Instagram (' + missing.join(', ') + '). No app da Meta, abra ' +
   'Login do Facebook para Empresas → Configurações, edite a configuração usada na conexão, ' +
-  'adicione a permissão em Permissões e salve. Depois conecte o Instagram de novo e autorize — ' +
-  'o token novo nasce com a permissão e o Publicar passa a funcionar.';
+  'adicione a permissão em Permissões e salve (se ela não aparecer na lista, adicione antes em ' +
+  'Análise do app → Permissões e recursos → Adicionar). Depois conecte o Instagram de novo e ' +
+  'autorize — o token novo nasce com a permissão.';
 
 async function graphPost(fetchImpl, path, params) {
   const r = await fetchImpl(GRAPH + path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params).toString() });
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!r.ok) { const err = new Error('graph HTTP ' + r.status); err.body = j; throw err; }
+  return j || {};
+}
+
+async function graphDelete(fetchImpl, path, params) {
+  const r = await fetchImpl(GRAPH + path + '?' + new URLSearchParams(params).toString(), { method: 'DELETE' });
   let j = null; try { j = await r.json(); } catch (e) { j = null; }
   if (!r.ok) { const err = new Error('graph HTTP ' + r.status); err.body = j; throw err; }
   return j || {};
@@ -291,6 +300,42 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
       }
       const detail = g && g.message ? ' Detalhe: ' + g.message + (g.code ? ' (código ' + g.code + (g.error_subcode ? '/' + g.error_subcode : '') + ')' : '') : '';
       return corsJson({ error: 'Não foi possível publicar no Instagram agora. Confira a conexão e tente de novo.' + detail }, 502);
+    }
+  }
+
+  if (url.pathname === '/instagram/delete' && request.method === 'POST') {
+    // Apagar um post publicado (só com o toque + confirmação do Victor no app).
+    // DELETE /{media_id} no Graph (Facebook Login) exige instagram_basic +
+    // instagram_manage_contents; o post vai para Excluídos recentes (30 dias).
+    if (!kv) return corsJson({ error: 'O servidor ainda não está configurado para o Instagram. Fale com quem cuida do servidor.' }, 500);
+    const raw = await kv.get(IG_KEY);
+    let rec = null; try { rec = raw && JSON.parse(raw); } catch (e) {}
+    if (!rec || !rec.token || !rec.ig_user_id) return corsJson({ error: 'Instagram não conectado. Conecte a conta da VivioMed antes de apagar.' }, 400);
+    let body = null; try { body = await request.json(); } catch (e) {}
+    const mediaId = body && typeof body.media_id === 'string' ? body.media_id.trim() : '';
+    if (!/^\d+$/.test(mediaId)) return corsJson({ error: 'Não sei qual post apagar. Atualize a aba Instagram e tente de novo.' }, 400);
+    const granted = await grantedPermissions(fetchImpl, rec.token);
+    const missing = missingPermissions(granted);
+    if (missing && missing.includes(IG_DELETE_PERMISSION)) {
+      return corsJson({ error: 'Não foi possível apagar: ' + missingPublishText([IG_DELETE_PERMISSION]), missing_permissions: [IG_DELETE_PERMISSION] }, 403);
+    }
+    try {
+      // Só apaga post da própria conta conectada, nunca de outra.
+      const owner = await graphJson(fetchImpl, '/' + mediaId, { fields: 'owner', access_token: rec.token });
+      const ownerId = owner && owner.owner && owner.owner.id;
+      if (ownerId && String(ownerId) !== String(rec.ig_user_id)) {
+        return corsJson({ error: 'Esse post não é da conta conectada (@' + (rec.username || '') + '), então não apaguei nada.' }, 403);
+      }
+      const del = await graphDelete(fetchImpl, '/' + mediaId, { access_token: rec.token });
+      if (del.success !== true && !del.id) throw new Error('sem confirmação de exclusão');
+      return corsJson({ deleted: true, media_id: mediaId });
+    } catch (e) {
+      const g = e && e.body && e.body.error;
+      if (g && g.code === 10) {
+        return corsJson({ error: 'Não foi possível apagar: ' + missingPublishText([IG_DELETE_PERMISSION]), missing_permissions: [IG_DELETE_PERMISSION] }, 403);
+      }
+      const detail = g && g.message ? ' Detalhe: ' + g.message + (g.code ? ' (código ' + g.code + (g.error_subcode ? '/' + g.error_subcode : '') + ')' : '') : '';
+      return corsJson({ error: 'Não foi possível apagar o post agora. Confira a conexão e tente de novo.' + detail }, 502);
     }
   }
 
