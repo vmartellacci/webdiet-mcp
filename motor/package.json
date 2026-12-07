@@ -1,11 +1,13 @@
 {
   "name": "motor-webdiet",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "private": true,
-  "description": "Motor de imagens do WebDiet posts: roda no PC do Victor (Chrome sem tela + o mesmo código do app) e entrega as artes finais ao MCP.",
+  "description": "Motor de imagens do WebDiet posts: roda no PC do Victor (Chrome sem tela + o mesmo código do app) e entrega as artes finais (JPEG) e os Reels (MP4) ao MCP.",
   "type": "module",
   "main": "src/supervisor.js",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node src/supervisor.js",
     "motor": "node src/main.js",
@@ -13,7 +15,9 @@
     "test": "node test/unit.mjs",
     "test:golden": "node test/golden.mjs",
     "test:carga": "node test/carga.mjs",
-    "test:ponta": "node test/ponta-a-ponta.mjs"
+    "test:ponta": "node test/ponta-a-ponta.mjs",
+    "test:reels": "node test/reels.mjs",
+    "test:marca": "node test/sem-marca.mjs"
   },
   "dependencies": {
     "playwright-core": "1.65.2",

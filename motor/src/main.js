@@ -9,6 +9,8 @@ import { Queue } from './queue.js';
 import { Bridge } from './bridge.js';
 import { startLocalHttp } from './localhttp.js';
 import { validateJob } from './schema.js';
+import { loadMarca } from './marca.js';
+import { ReelsRenderer } from './reels.js';
 
 const startedAt = Date.now();
 let stopping = false;
@@ -24,6 +26,11 @@ async function main() {
   const net = new NetCache(cfg);
   const renderer = new Renderer(cfg, app, net, secrets);
   const queue = new Queue({ concurrency: cfg.concurrency, max: cfg.queueMax, timeoutMs: cfg.jobTimeoutMs });
+  // Reels: só no motor VivioMed (marca privada + ffmpeg na pasta do motor); fila própria, um vídeo por vez,
+  // para um Reels nunca atrasar as imagens
+  const marca = loadMarca(cfg);
+  if (cfg.engine.protegido) log[marca.ok ? 'info' : 'warn']('marca VivioMed', marca.ok ? { pasta: marca.dir, versao: marca.versao } : { motivo: marca.motivo });
+  const reelsQueue = new Queue({ concurrency: 1, max: cfg.reelsQueueMax, timeoutMs: cfg.reelsTimeoutMs });
 
   // 1ª cópia do app
   let snap = app.loadLocal();
@@ -35,6 +42,8 @@ async function main() {
   if (!snap) throw new Error('não consegui obter uma cópia do app');
   await renderer.ensureBrowser();
   await renderer.useSnapshot(snap);
+  const reels = new ReelsRenderer(cfg, renderer, marca);
+  if (cfg.engine.protegido) log[reels.disponivel() ? 'info' : 'warn']('Reels', reels.info());
   log.info('app em uso', renderer.info().app);
 
   // atualização em segundo plano
@@ -62,11 +71,18 @@ async function main() {
     ligado_desde: new Date(startedAt).toISOString(),
     ponte: bridge.online(),
     fila: queue.size(),
+    fila_reels: reelsQueue.size(),
+    formatos: ['carrossel', 'cartao', 'texto', 'story', 'foto'].concat(reels.disponivel() ? ['reels'] : []),
+    reels: cfg.engine.protegido ? reels.info() : undefined,
     navegador: renderer.info(),
     rede: net.stats(),
   });
 
   async function render(job) {
+    if (job.type === 'reels') {
+      renderer.checkTheme(job.type, job.spec); // motor pessoal recusa (Reels é VivioMed)
+      return reelsQueue.run((signal) => reels.render(job, signal));
+    }
     return queue.run((signal) => renderer.render(job, signal));
   }
 
@@ -89,7 +105,7 @@ async function main() {
     log.info('desligando', { sinal: sig });
     clearInterval(updater); // a partir daqui onJob recusa pedido novo; os em andamento terminam e são entregues
     try { http.close(); } catch (e) {}
-    await Promise.race([queue.drain(), new Promise((r) => setTimeout(r, cfg.jobTimeoutMs + 2000))]);
+    await Promise.race([Promise.all([queue.drain(), reelsQueue.drain()]), new Promise((r) => setTimeout(r, Math.max(cfg.jobTimeoutMs, cfg.reelsTimeoutMs) + 2000))]);
     bridge.stop(); await renderer.close(); log.info('motor desligado'); await closeLog();
     process.exit(0);
   };

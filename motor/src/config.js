@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-export const MOTOR_VERSION = '1.1.0';
+export const MOTOR_VERSION = '1.2.0';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const CODE_DIR = path.resolve(HERE, '..');
 
@@ -38,6 +38,9 @@ const DEFAULTS = {
   warmPages: 2,              // páginas pré-aquecidas por modo (com e sem tema protegido)
   queueMax: 30,              // pedidos esperando na fila (acima disso: "ocupado")
   jobTimeoutMs: 40000,       // tempo máximo de um pedido (abrir + desenhar + enviar)
+  reelsTimeoutMs: 80000,     // Reels: quadros + ffmpeg (o Worker espera até 85 s)
+  reelsQueueMax: 3,          // Reels esperando (um por vez)
+  ffmpegPath: null,          // null = <pasta do motor>\ffmpeg\ffmpeg.exe (scripts\baixar-ffmpeg.ps1)
   previewWidth: 480,         // largura das prévias que vão dentro da resposta do MCP
   maxPreviews: 4,
   jpegQuality: 0.92,         // mesma qualidade do botão Publicar do app (o Instagram só aceita JPEG)
@@ -60,6 +63,8 @@ export function loadConfig() {
   if (process.env.MOTOR_BROWSER_PATH) env.browserPath = process.env.MOTOR_BROWSER_PATH;
   if (process.env.MOTOR_BROWSER_CHANNEL) env.browserChannel = process.env.MOTOR_BROWSER_CHANNEL;
   if (process.env.MOTOR_APP_DIR) env.appDir = process.env.MOTOR_APP_DIR;
+  if (process.env.MOTOR_FFMPEG) env.ffmpegPath = process.env.MOTOR_FFMPEG;
+  if (process.env.MOTOR_MARCA_DIR) env.marcaDir = process.env.MOTOR_MARCA_DIR;
   if (process.env.MOTOR_OFFLINE === '1') env.offline = true; // só local (testes): não conecta no Worker
   const c = Object.assign({}, DEFAULTS, file, env);
   c.stateDir = dir;

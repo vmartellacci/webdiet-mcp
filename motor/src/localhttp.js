@@ -37,7 +37,7 @@ export function startLocalHttp({ cfg, status, render }) {
         if (!v.ok) return send(res, 400, { ok: false, erro: v.erro });
         try {
           const out = await render(v.job);
-          return send(res, 200, { ok: true, slides: out.slides.map((s) => ({ n: s.n, width: s.width, height: s.height, info: s.info, jpg: s.jpg && s.jpg.toString('base64'), png: s.png && s.png.toString('base64'), preview: s.preview && s.preview.toString('base64') })), tema: out.tema, modo: out.modo, app: out.app, avisos: out.avisos, tempos: out.tempos });
+          return send(res, 200, { ok: true, slides: out.slides.map((s) => ({ n: s.n, width: s.width, height: s.height, info: s.info, jpg: s.jpg && s.jpg.toString('base64'), png: s.png && s.png.toString('base64'), mp4: s.mp4 && s.mp4.toString('base64'), preview: s.preview && s.preview.toString('base64') })), tema: out.tema, modo: out.modo, app: out.app, avisos: out.avisos, tempos: out.tempos });
         } catch (e) {
           const code = e.code === 'ocupado' ? 503 : e.code === 'prazo' ? 504 : e.code === 'entrada' ? 400 : 500;
           return send(res, code, { ok: false, erro: { code: e.code || 'falha', message: e.message } });
