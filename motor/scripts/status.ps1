@@ -7,5 +7,5 @@ try { $w = (Invoke-RestMethod -Uri 'https://webdiet-mcp.vmartellacci.workers.dev
 $log = Get-ChildItem (Join-Path $script:Estado 'logs') -Filter 'motor-*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
 if ($log) {
   Escreva "`nUltimos eventos ($($log.Name)):"
-  Get-Content $log.FullName -Tail 8 | ForEach-Object { try { $j = $_ | ConvertFrom-Json; $h = ([datetime]$j.t).ToLocalTime().ToString('dd/MM HH:mm:ss'); $extra = if ($j.erro) { ' - ' + $j.erro } elseif ($j.tempos) { ' - ' + ($j.tempos | ConvertTo-Json -Compress) } else { '' }; Escreva ("  {0} {1} {2}{3}" -f $h, $j.nivel, $j.msg, $extra) } catch { Escreva "  $_" } }
+  Get-Content $log.FullName -Tail 8 -Encoding UTF8 | ForEach-Object { try { $j = $_ | ConvertFrom-Json; $h = ([datetime]$j.t).ToLocalTime().ToString('dd/MM HH:mm:ss'); $extra = if ($j.erro) { ' - ' + $j.erro } elseif ($j.tempos) { ' - ' + ($j.tempos | ConvertTo-Json -Compress) } else { '' }; Escreva ("  {0} {1} {2}{3}" -f $h, $j.nivel, $j.msg, $extra) } catch { Escreva "  $_" } }
 }

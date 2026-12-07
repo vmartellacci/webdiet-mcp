@@ -48,4 +48,6 @@ function Mostrar-Status($s) {
   Ok ("{0} v{1} pronto - ponte com o Worker: {2}" -f $script:NomeMotor, $s.versao, $(if ($s.ponte) { 'LIGADA' } else { 'desligada' }))
   Ok ("app {0} (copia {1}) - Chrome {2} - VivioMed: {3}" -f $app.versao, $app.copia, $s.navegador.navegador, $(if ($s.navegador.temaProtegido) { 'destravado' } else { 'indisponivel' }))
   Ok ("fila: {0} rodando, {1} esperando - feitos {2}, falhas {3}" -f $s.fila.rodando, $s.fila.esperando, $s.fila.feitos, $s.fila.falhas)
+  if ($s.formatos) { Ok ("formatos: {0}" -f ($s.formatos -join ', ')) }
+  if ($s.reels) { if ($s.reels.disponivel) { Ok ("Reels: pronto ({0})" -f $s.reels.ffmpeg) } else { Aviso ("Reels desligado: {0}" -f $s.reels.motivo) } }
 }

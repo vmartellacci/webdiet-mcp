@@ -5,3 +5,10 @@ test/resultados/
 test/calib/*.jpg
 .dev.vars
 saida-local/
+
+# marca VivioMed e ffmpeg: NUNCA no repositorio (pacote privado; binario baixado pelo instalador)
+marca/
+ffmpeg/
+*.ttf
+*.otf
+vivio-med-*.svg
