@@ -8,7 +8,7 @@
 // da barra NÃO entra; melhor post tipográfico do que foto ruim.
 // Só fetch: roda igual em Node 18+ e no Cloudflare Workers.
 const UA = 'webdiet-mcp/1.0 (https://github.com/vmartellacci/webdiet-mcp; uso editorial VivioMed)';
-const BAD = /diagram|flow ?chart|chart|graph|table|figure|fig\.|logo|map|screenshot|forest plot|svg|infographic|poster|scheme|watermark|mockup|illustration|cartoon|vector|clipart|collage|banner|advertis|colorized|sepia|vintage photo|black and white photo|drawing|painting|render|3d model|military|army|soldier|navy|air force|police officer|warfare|combat/i;
+const BAD = /diagram|flow ?chart|chart|graph|table|figure|fig\.|logo|map|screenshot|forest plot|svg|infographic|poster|scheme|watermark|mockup|illustration|cartoon|vector|clipart|collage|banner|advertis|colorized|sepia|vintage photo|black and white photo|drawing|painting|oil painting|oil on canvas|, oil|render|3d model|military|army|soldier|navy|air force|police officer|warfare|combat/i;
 
 /** Barra mínima de qualidade (0–100) para uma foto poder virar capa. */
 export const QUALITY_BAR = 55;
