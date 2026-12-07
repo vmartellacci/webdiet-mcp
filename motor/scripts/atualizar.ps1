@@ -11,8 +11,9 @@ try {
   Ok ("codigo atualizado {0} -> {1}" -f $antes.Substring(0, 7), $depois.Substring(0, 7))
   Set-Location $script:Motor
   $env:PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = '1'
-  & npm ci --omit=dev --no-audit --no-fund --loglevel=error; if ($LASTEXITCODE -ne 0) { Falha 'npm ci falhou' }
+  & npm ci --omit=dev --no-audit --no-fund --no-update-notifier --loglevel=error; if ($LASTEXITCODE -ne 0) { Falha 'npm ci falhou' }
   & node scripts\check.mjs | Out-Null; if ($LASTEXITCODE -ne 0) { & git -C $repo reset --hard $antes; Falha 'node --check falhou; voltei para a versao anterior' }
   & node test\unit.mjs | Out-Null; if ($LASTEXITCODE -ne 0) { & git -C $repo reset --hard $antes; Falha 'testes falharam; voltei para a versao anterior' }
 } finally { Pop-Location }
+if ($script:Protegido) { & "$PSScriptRoot\baixar-ffmpeg.ps1" -Pasta $script:Estado | Out-Null; if ($LASTEXITCODE -ne 0) { Aviso 'ffmpeg nao baixou: Reels fica desligado' } }
 & "$PSScriptRoot\reiniciar.ps1"

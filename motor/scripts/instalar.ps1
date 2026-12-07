@@ -5,10 +5,11 @@
   Uso (PowerShell, dentro de ...\motor-<nome>\codigo\motor):
     powershell -ExecutionPolicy Bypass -File scripts\instalar.ps1
     powershell -ExecutionPolicy Bypass -File scripts\instalar.ps1 -Segredos C:\caminho\segredos.json   (o arquivo e apagado depois)
+    powershell -ExecutionPolicy Bypass -File scripts\instalar.ps1 -Marca C:\caminho\marca.zip   (so VivioMed: pacote PRIVADO da marca, para o Reels)
   O que faz: confere Node/Chrome, instala as dependencias, guarda os segredos cifrados (DPAPI),
   cria a Tarefa Agendada do motor (liga sozinho ao entrar no Windows e volta se cair) e liga o motor.
 #>
-param([string]$Segredos = '', [switch]$SemIniciar)
+param([string]$Segredos = '', [string]$Marca = '', [switch]$SemIniciar)
 . "$PSScriptRoot\comum.ps1"
 Ler-Config
 Escreva ("`nMotor de imagens - instalacao do {0}" -f $script:NomeMotor) Cyan
@@ -35,7 +36,7 @@ Ok 'pastas de estado prontas (segredos com acesso restrito)'
 Push-Location $script:Motor
 try {
   $env:PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = '1'
-  & npm ci --omit=dev --no-audit --no-fund --loglevel=error
+  & npm ci --omit=dev --no-audit --no-fund --no-update-notifier --loglevel=error
   if ($LASTEXITCODE -ne 0) { Falha 'npm ci falhou' }
   & $node scripts\check.mjs | Out-Null; if ($LASTEXITCODE -ne 0) { Falha 'node --check falhou' }
   & $node test\unit.mjs | Out-Null; if ($LASTEXITCODE -ne 0) { Falha 'testes unitarios falharam' }
@@ -72,6 +73,20 @@ if ($obj) {
     Ok 'segredos cifrados (DPAPI) e o arquivo em texto foi sobrescrito e apagado'
   } else { Ok 'segredos cifrados (DPAPI)' }
 } elseif (Test-Path $dp) { Ok 'segredos ja guardados (mantidos)' } else { Falha 'sem segredos' }
+
+# 4b) Reels (so o motor VivioMed): ffmpeg fixo e conferido + pacote privado da marca (nunca vem do git)
+if ($script:Protegido) {
+  & "$PSScriptRoot\baixar-ffmpeg.ps1" -Pasta $script:Estado
+  if ($LASTEXITCODE -ne 0) { Aviso 'ffmpeg nao instalado: o motor funciona, mas sem Reels' } else { Ok 'ffmpeg pronto (Reels)' }
+  if ($Marca) {
+    if (-not (Test-Path $Marca)) { Falha "pacote da marca nao encontrado: $Marca" }
+    $dm = Join-Path $script:Estado 'marca'; New-Item -ItemType Directory -Force -Path $dm | Out-Null
+    if ($Marca -like '*.zip') { Expand-Archive -Path $Marca -DestinationPath $dm -Force } else { Copy-Item -Force -Path (Join-Path $Marca '*') -Destination $dm }
+    & icacls $dm /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
+    Ok 'pacote da marca copiado (acesso restrito)'
+  }
+  if (-not (Test-Path (Join-Path $script:Estado 'marca\manifest.json'))) { Aviso 'sem a pasta marca: o motor funciona, mas sem Reels (rode de novo com -Marca)' }
+} elseif ($Marca) { Falha 'o motor pessoal nao recebe a marca VivioMed' }
 
 # 5) Tarefa Agendada: liga ao entrar no Windows, sem janela (conhost --headless), volta se cair
 $sup = Join-Path $script:Motor 'src\supervisor.js'
