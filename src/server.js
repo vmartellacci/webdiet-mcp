@@ -11,7 +11,7 @@ import { createPost } from './compose.js';
 import { readLastType, proximoTipo } from './hosting.js';
 import { styleGuide, captionTemplate, artigoCarrosselPrompt, SCHEMA_DOC, EXAMPLE_GLP1 } from './style.js';
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 
 // create_post: "type" e "tema" são OBRIGATÓRIOS — a IA não consegue gerar sem
 // perguntar ao usuário. Sem eles o zod recusa a chamada (nunca assuma formato/tema).
@@ -25,6 +25,7 @@ export const CREATE_POST_INPUT = {
   auto_photo: z.boolean().optional().describe('Escolher foto sozinho quando não houver (padrão true)'),
   check_render: z.boolean().optional().describe('Conferir o caber renderizando (padrão true onde há Chromium)'),
   caption: z.record(z.string(), z.any()).optional().describe('Sobrescreve campos da legenda (gancho, pratica, hashtags, alt…)'),
+  imagens: z.boolean().optional().describe('Devolver as artes finais em JPEG 1080 (motor do PC do Victor), além do link — padrão true; se o motor estiver desligado, vem só o link'),
 };
 const RO = { readOnlyHint: true, destructiveHint: false, idempotentHint: true };
 const text = (t) => ({ type: 'text', text: t });
@@ -96,7 +97,7 @@ export function patchSpec(spec, patch) {
  */
 export function createServer(opts = {}) {
   const appUrl = opts.appUrl || DEFAULT_APP_URL;
-  const ctx = { appUrl, renderer: opts.renderer, store: opts.store, publicUrl: opts.publicUrl, githubToken: opts.githubToken, linkMax: opts.linkMax, photoKeys: opts.photoKeys || {} };
+  const ctx = { appUrl, renderer: opts.renderer, motor: opts.motor || null, store: opts.store, publicUrl: opts.publicUrl, githubToken: opts.githubToken, linkMax: opts.linkMax, photoKeys: opts.photoKeys || {} };
   const server = new McpServer(
     { name: 'webdiet-posts', title: 'WebDiet posts', version: VERSION, websiteUrl: 'https://github.com/vmartellacci/webdiet-mcp' },
     {
@@ -183,18 +184,77 @@ export function createServer(opts = {}) {
     annotations: { title: 'Criar post (link do app + legenda)', ...RO, openWorldHint: true },
   }, async (input) => {
     let r;
-    try { r = await createPost(input, ctx); }
+    // v1.8 · motor do PC: quando ligado, a checagem visual usa a renderização FINAL (a mesma que vira as artes),
+    // então as imagens saem sem renderizar duas vezes. Desligado: comportamento de antes (só link).
+    // cada tema tem o SEU motor (VivioMed ≠ pessoal); o padrão do create_post é VivioMed
+    const temaIn = input.tema || 'viviomed';
+    const st = ctx.motor && input.imagens !== false ? await ctx.motor.status(input.type, { tema: temaIn, theme: temaIn }).catch(() => null) : null;
+    const memo = new Map();
+    const motorAdapter = async (type, spec) => {
+      const key = type + '|' + JSON.stringify(spec);
+      if (!memo.has(key)) memo.set(key, ctx.motor.render(type, spec, { formats: ['jpg'] }));
+      const out = await memo.get(key);
+      if (!out.ok) throw new Error(out.message);
+      return out.imagens.map((im) => ({ mime: 'image/jpeg', data: '', width: im.width, height: im.height, info: im.info }));
+    };
+    const useMotor = !!(st && st.online);
+    try { r = await createPost(input, useMotor ? Object.assign({}, ctx, { renderer: motorAdapter }) : ctx); }
     catch (e) { return { isError: true, content: [text('Falhou: ' + e.message)] }; }
+    let final = null;
+    if (r.status === 'ok' && useMotor) {
+      const key = r.type + '|' + JSON.stringify(r.spec);
+      try { final = await (memo.get(key) || ctx.motor.render(r.type, r.spec, { formats: ['jpg'] })); } catch (e) { final = { ok: false, message: e.message }; }
+      if (final && final.ok) { r.imagens = final.imagens; r.motor = { tempos: final.tempos, app: final.app, expira_em: final.expira_em, cache: !!final.cache }; if (final.avisos && final.avisos.length) r.warnings.push(...final.avisos.map((a) => 'motor: ' + a)); }
+      else r.notes.push('Artes finais indisponíveis agora (' + ((final && final.message) || 'motor') + '): abra o link do app para exportar.');
+    } else if (r.status === 'ok' && ctx.motor && input.imagens !== false) r.notes.push(`Motor de imagens desligado (${ctx.motor.engineFor && ctx.motor.engineFor(r.type, r.spec) === 'pessoal' ? 'motor pessoal' : 'motor VivioMed'}, PC do Victor): abra o link do app para ver e exportar as artes.`);
     if (r.status === 'erro') return { isError: true, content: [text(`Não criei o post. Corrija e chame de novo:\n- ${r.errors.join('\n- ')}${r.next ? '\n\n' + r.next : ''}`)], structuredContent: r };
     if (r.status === 'precisa_texto') return { content: [text(`Artigo lido: ${r.article.titulo} (${r.article.desenho}).\n${r.next}\n\nRascunho:\n${asJson(r.draft)}\n\nFatos do artigo:\n${asJson({ citacao: r.article.citacao, extraido: r.article.extraido, resumo: r.article.resumo })}`)], structuredContent: r };
     const out = [`${r.title} pronto: ${r.summary}`, `Link do app (abre o post desenhado para revisar e exportar): ${r.link}`,
       r.warnings.length ? 'Avisos:\n- ' + r.warnings.join('\n- ') : 'Sem avisos.', r.notes.length ? r.notes.join('\n') : '',
       r.alternatives && r.alternatives.length ? 'Fotos alternativas:\n' + r.alternatives.map((a, i) => `${i + 1}. ${a.credito} · ${a.url}`).join('\n') : '',
+      r.imagens ? 'Artes finais (JPEG 1080, prontas para o Instagram; links válidos por 7 dias):\n' + r.imagens.map((im) => `${im.n}. ${im.jpg}`).join('\n') : '',
       'Legenda:\n' + r.caption, 'Nada foi publicado.'].filter(Boolean);
-    return { content: [text(out.join('\n\n'))], structuredContent: r };
+    const imgs = final && final.ok ? (final.previews || []).map((p) => ({ type: 'image', data: p.data, mimeType: 'image/jpeg' })) : [];
+    return { content: [text(out.join('\n\n')), ...imgs], structuredContent: r };
   });
 
-  if (opts.renderer) {
+  if (opts.motor) {
+    server.registerTool('render_post', {
+      title: 'Artes finais do post (imagens)',
+      description: 'Gera as artes FINAIS do post (JPEG 1080 pronto para o Instagram; PNG opcional) no motor de imagens do PC do Victor — o mesmo código e o mesmo resultado do botão Exportar do app — e devolve os links das imagens (válidos por 7 dias) mais prévias. Aceita o link do app (create_post/editar_post) ou type + spec. Se o motor estiver desligado, devolve o link do app para abrir no navegador. Nada é publicado.',
+      inputSchema: {
+        link: z.string().optional().describe('Link do app (#carrossel?spec=… ou specUrl=…)'),
+        type: z.enum(TYPES).optional(), spec: z.record(z.string(), z.any()).optional(),
+        png: z.boolean().optional().describe('Também gerar PNG (padrão: só JPEG)'),
+        preview_width: z.number().int().min(160).max(1080).optional().describe('Largura das prévias inline (padrão 480)'),
+      },
+      annotations: { title: 'Artes finais', ...RO, openWorldHint: true },
+    }, async ({ link, type, spec, png, preview_width }) => {
+      let t = type, sp = spec;
+      try {
+        if (link || !sp) { const r = await parsePostLink(link, spec, { store: ctx.store, publicUrl: ctx.publicUrl }); t = t || r.type; sp = r.spec; }
+        if (!t) t = sp.text ? 'texto' : sp.slides && sp.slides.length ? 'carrossel' : 'cartao';
+      } catch (e) { return { isError: true, content: [text('Não consegui ler o post: ' + e.message)] }; }
+      const v = validate(t, sp, { fit: false });
+      if (!v.ok) return { isError: true, content: [text('Spec inválido:\n- ' + v.errors.join('\n- '))] };
+      const appLink = link || buildLink(t, v.spec, appUrl);
+      const out = await ctx.motor.render(t, v.spec, { formats: png ? ['jpg', 'png'] : ['jpg'], previewWidth: preview_width, maxPreviews: 10 });
+      if (!out.ok) return { content: [text(`Motor de imagens indisponível (${out.message}). Abra o link do app para ver e exportar: ${appLink}`)], structuredContent: { motor: 'offline', link: appLink, motivo: out.code } };
+      const lines = out.imagens.map((im) => `${im.n}. ${(im.info && im.info.tipo) || 'lâmina'} ${im.width}×${im.height} — JPEG: ${im.jpg}${im.png ? ' · PNG: ' + im.png : ''}${im.info && im.info.overflow ? ' · TEXTO VAZANDO' : ''}${im.info && im.info.aviso ? ' · aviso: ' + im.info.aviso : ''}`);
+      return { content: [text(`${out.imagens.length} arte(s) final(is) — ${summarize(t, v.spec)} (motor ${out.cache ? 'cache' : Math.round((out.tempos.total || 0)) + ' ms'}; links válidos por 7 dias):\n${lines.join('\n')}${out.avisos.length ? '\nAvisos: ' + out.avisos.join('; ') : ''}\nLink do app: ${appLink}\nNada foi publicado.`), ...out.previews.map((p) => ({ type: 'image', data: p.data, mimeType: 'image/jpeg' }))],
+        structuredContent: { type: t, imagens: out.imagens, tempos: out.tempos, app: out.app, avisos: out.avisos, expira_em: out.expira_em, cache: !!out.cache, link: appLink } };
+    });
+    server.registerTool('status_motor', {
+      title: 'Status do motor de imagens',
+      description: 'Diz se o motor de imagens (PC do Victor) está ligado, a versão do app que ele usa e se o tema protegido está disponível. Ligado: create_post e render_post devolvem as artes finais; desligado: devolvem o link do app.',
+      inputSchema: {}, annotations: { title: 'Status do motor', ...RO, openWorldHint: false },
+    }, async () => {
+      const all = ctx.motor.statusAll ? await ctx.motor.statusAll() : { viviomed: await ctx.motor.status() };
+      const line = (id, nome, st) => st && st.online ? `${nome}: LIGADO (v${st.versao || '?'}; app ${st.app ? st.app.versao + ' · cópia ' + st.app.copia : '?'}${st.formatos ? '; formatos: ' + st.formatos.join(', ') : ''}).` : `${nome}: desligado — posts desse tema saem como link do app (o navegador desenha).`;
+      const lines = [line('viviomed', 'Motor VivioMed', all.viviomed)]; if (all.pessoal) lines.push(line('pessoal', 'Motor pessoal (WebDiet/Nanquim/@vicmartellacci)', all.pessoal));
+      return { content: [text(lines.join('\n'))], structuredContent: Object.assign({ online: !!(all.viviomed && all.viviomed.online) }, all) };
+    });
+  } else if (opts.renderer) {
     server.registerTool('render_post', {
       title: 'Prévia em imagem do post',
       description: 'Renderiza o post no servidor (Chromium sem tela, com o mesmo renderizador do app) e devolve as lâminas como imagens para conferir. Carrossel = capa + slides. O PNG final continua sendo exportado no app.',
