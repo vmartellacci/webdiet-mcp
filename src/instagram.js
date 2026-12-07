@@ -54,6 +54,52 @@ export function igAuthorized(request, env) {
   return !!m && safeEq(m[1], env.MCP_KEY);
 }
 export const IG_PUBLIC_PATH = (p) => p === '/instagram/callback' || /^\/instagram\/media\/[A-Za-z0-9_-]+$/.test(p);
+// v1.8: limite de publicar/apagar (contador por hora no KV, para a conta inteira — são 3 pessoas)
+export const IG_LIMITS = { publish: { max: 10, win: 3600 }, delete: { max: 20, win: 3600 } };
+export async function igRateLimit(kv, name, now = Date.now()) {
+  const L = IG_LIMITS[name]; if (!kv || !L) return { ok: true };
+  const bucket = Math.floor(now / 1000 / L.win), k = 'instagram:rl:' + name + ':' + bucket;
+  let n = 0; try { n = parseInt((await kv.get(k)) || '0', 10) || 0; } catch (e) {}
+  if (n >= L.max) return { ok: false, retry: (bucket + 1) * L.win - Math.floor(now / 1000), max: L.max };
+  try { await kv.put(k, String(n + 1), { expirationTtl: L.win * 2 }); } catch (e) {}
+  return { ok: true, n: n + 1, max: L.max };
+}
+// v1.8: token do Instagram (Facebook Login) dura ~60 dias. Renovação diária pelo cron do Worker
+// (fb_exchange_token com o token longo atual) + validade lida no debug_token; o status avisa quando faltar pouco.
+export const IG_WARN_DAYS = 10;
+export async function tokenInfo(fetchImpl, env, token) {
+  if (!env.META_APP_ID || !env.META_APP_SECRET || !token) return null;
+  try {
+    const j = await graphJson(fetchImpl, '/debug_token', { input_token: token, access_token: env.META_APP_ID + '|' + env.META_APP_SECRET });
+    const d = (j && j.data) || {};
+    return { valid: d.is_valid !== false, expires_at: typeof d.expires_at === 'number' ? d.expires_at * 1000 : null };
+  } catch (e) { return null; }
+}
+export function tokenHealth(rec, now = Date.now()) {
+  const exp = rec && rec.expires_at;
+  if (rec && rec.token_invalid) return { days_left: 0, warning: 'O acesso ao Instagram venceu ou foi revogado. Toque em Reconectar Instagram.' };
+  if (!exp) return { days_left: null, warning: null }; // 0/null = sem validade conhecida (ou não expira)
+  const days = Math.floor((exp - now) / 86400000);
+  if (days < 0) return { days_left: days, warning: 'O acesso ao Instagram venceu. Toque em Reconectar Instagram.' };
+  if (days <= IG_WARN_DAYS) return { days_left: days, warning: 'O acesso ao Instagram vence em ' + days + ' dia(s) e a renovação automática não conseguiu estender. Toque em Reconectar Instagram.' };
+  return { days_left: days, warning: null };
+}
+/** Renova o token longo (cron diário). Nunca apaga a conexão: se falhar, só registra e o status avisa. */
+export async function refreshInstagramToken(env, fetchImpl = fetch, now = Date.now()) {
+  const kv = env.IG_TOKENS; if (!kv) return { ok: false, motivo: 'sem KV' };
+  let rec = null; try { rec = JSON.parse((await kv.get(IG_KEY)) || 'null'); } catch (e) {}
+  if (!rec || !rec.token) return { ok: false, motivo: 'não conectado' };
+  let refreshed = false;
+  try {
+    const j = await graphJson(fetchImpl, '/oauth/access_token', { grant_type: 'fb_exchange_token', client_id: env.META_APP_ID, client_secret: env.META_APP_SECRET, fb_exchange_token: rec.token });
+    if (j && j.access_token) { rec.token = j.access_token; rec.refreshed_at = now; refreshed = true; if (typeof j.expires_in === 'number') rec.expires_at = now + j.expires_in * 1000; }
+  } catch (e) { rec.refresh_error_at = now; }
+  const info = await tokenInfo(fetchImpl, env, rec.token);
+  if (info) { if (info.expires_at !== null) rec.expires_at = info.expires_at || 0; rec.token_invalid = info.valid === false; }
+  rec.checked_at = now;
+  await kv.put(IG_KEY, JSON.stringify(rec));
+  return { ok: true, refreshed, health: tokenHealth(rec, now) };
+}
 const NOKEY_MSG = 'Falta a chave de acesso. Abra neste aparelho o link de convite do WebDiet (o mesmo do MCP) e tente de novo.';
 
 export function connectUrl({ appId, redirectUri, state, configId }) {
@@ -180,6 +226,8 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
         const missing = missingPermissions(granted);
         const rec = { ig_user_id: igId, username: ig.username || '', page_id: pg.id, token: longToken, obtained_at: Date.now() };
         if (Array.isArray(granted)) rec.permissions = granted;
+        if (typeof long.expires_in === 'number') rec.expires_at = Date.now() + long.expires_in * 1000;
+        { const ti = await tokenInfo(fetchImpl, env, longToken); if (ti && ti.expires_at !== null) rec.expires_at = ti.expires_at || 0; }
         await kv.put(IG_KEY, JSON.stringify(rec));
         if (missing && missing.length) {
           return page('Instagram da VivioMed conectado, mas sem permissão de publicar',
@@ -223,8 +271,10 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
       // Conectado sem instagram_content_publish lê o feed, mas não publica.
       const granted = rec.token ? await grantedPermissions(fetchImpl, rec.token) : null;
       const missing = missingPermissions(granted);
+      const health = tokenHealth(rec);
       return corsJson({
         connected: true, username: rec.username || '', ig_user_id: rec.ig_user_id,
+        token_days_left: health.days_left, token_warning: health.warning,
         can_publish: Array.isArray(granted) ? granted.includes(IG_PUBLISH_PERMISSION) : null,
         missing_permissions: missing || [],
       });
@@ -270,6 +320,7 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
     const files = fd.getAll('images').filter((f) => f && typeof f.arrayBuffer === 'function' && f.size > 0);
     if (!files.length) return corsJson({ error: 'Nenhuma imagem para publicar. Gere o post primeiro.' }, 400);
     if (files.length > 10) return corsJson({ error: 'O Instagram aceita no máximo 10 imagens por carrossel.' }, 400);
+    { const rl = await igRateLimit(kv, 'publish'); if (!rl.ok) return corsJson({ error: 'Limite de ' + rl.max + ' publicações por hora atingido (proteção da conta). Tente de novo em ' + Math.ceil(rl.retry / 60) + ' min.' }, 429); }
     // Pré-voo: sem a permissão de publicar, nem guarda imagem nem chama o
     // Graph de mídia — devolve o motivo e o caminho, em vez do erro #10 cru.
     const granted = await grantedPermissions(fetchImpl, rec.token);
@@ -351,6 +402,7 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
     let body = null; try { body = await request.json(); } catch (e) {}
     const mediaId = body && typeof body.media_id === 'string' ? body.media_id.trim() : '';
     if (!/^\d+$/.test(mediaId)) return corsJson({ error: 'Não sei qual post apagar. Atualize a aba Instagram e tente de novo.' }, 400);
+    { const rl = await igRateLimit(kv, 'delete'); if (!rl.ok) return corsJson({ error: 'Limite de ' + rl.max + ' exclusões por hora atingido (proteção da conta). Tente de novo em ' + Math.ceil(rl.retry / 60) + ' min.' }, 429); }
     const granted = await grantedPermissions(fetchImpl, rec.token);
     const missing = missingPermissions(granted);
     if (missing && missing.includes(IG_DELETE_PERMISSION)) {
@@ -358,10 +410,14 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
     }
     try {
       // Só apaga post da própria conta conectada, nunca de outra.
-      const owner = await graphJson(fetchImpl, '/' + mediaId, { fields: 'owner', access_token: rec.token });
-      const ownerId = owner && owner.owner && owner.owner.id;
-      if (ownerId && String(ownerId) !== String(rec.ig_user_id)) {
-        return corsJson({ error: 'Esse post não é da conta conectada (@' + (rec.username || '') + '), então não apaguei nada.' }, 403);
+      // v1.8: só apaga quando o Graph CONFIRMA que o post é da conta ligada (owner.id ou username);
+      // se não der para confirmar, não apaga.
+      const owner = await graphJson(fetchImpl, '/' + mediaId, { fields: 'owner,username', access_token: rec.token });
+      const ownerId = owner && owner.owner && owner.owner.id ? String(owner.owner.id) : '';
+      const ownerUser = owner && owner.username ? String(owner.username).toLowerCase() : '';
+      const mine = (ownerId && ownerId === String(rec.ig_user_id)) || (!ownerId && ownerUser && rec.username && ownerUser === String(rec.username).toLowerCase());
+      if (!mine) {
+        return corsJson({ error: (ownerId || ownerUser) ? 'Esse post não é da conta conectada (@' + (rec.username || '') + '), então não apaguei nada.' : 'Não consegui confirmar que esse post é da @' + (rec.username || '') + ', então não apaguei nada.' }, 403);
       }
       const del = await graphDelete(fetchImpl, '/' + mediaId, { access_token: rec.token });
       if (del.success !== true && !del.id) throw new Error('sem confirmação de exclusão');

@@ -37,15 +37,38 @@ export async function ultimoTipoPost(store) {
 }
 
 
-/** Lê um post a partir do link do app (#tipo?spec=… ou #tipo?specUrl=…) ou de um spec. */
-export async function parsePostLink(link, spec) {
+// v1.8 (segurança): o specUrl de um link só é baixado de origens conhecidas — o app (GitHub Pages),
+// os links curtos do próprio Worker (/s/<hash>.json, lidos direto do KV) e gists do Victor.
+// Qualquer outro host é recusado (evita usar o servidor para buscar endereços arbitrários).
+export const SPEC_HOSTS = ['vmartellacci.github.io', 'webdiet-mcp.vmartellacci.workers.dev'];
+export function specUrlAllowed(u, publicUrl) {
+  let x; try { x = new URL(String(u)); } catch (e) { return { ok: false, motivo: 'specUrl inválido' }; }
+  if (x.protocol !== 'https:') return { ok: false, motivo: 'specUrl precisa ser https' };
+  if (x.username || x.password || (x.port && x.port !== '443')) return { ok: false, motivo: 'specUrl com credencial ou porta não é aceito' };
+  const own = (() => { try { return publicUrl ? new URL(publicUrl).host : ''; } catch (e) { return ''; } })();
+  const h = x.hostname.toLowerCase();
+  const m = x.pathname.match(/^\/s\/([a-f0-9]{8,64})\.json$/);
+  if ((h === 'webdiet-mcp.vmartellacci.workers.dev' || (own && x.host === own)) && m) return { ok: true, kvId: m[1], host: h };
+  if (h === 'vmartellacci.github.io' && /^\/texto-no-traco\//.test(x.pathname)) return { ok: true, host: h };
+  if (h === 'gist.githubusercontent.com' && /^\/vmartellacci\//.test(x.pathname)) return { ok: true, host: h };
+  return { ok: false, motivo: 'specUrl de host não permitido (' + h + '): use o link que o create_post devolveu' };
+}
+
+/** Lê um post a partir do link do app (#tipo?spec=… ou #tipo?specUrl=…) ou de um spec.
+ *  opts: { store, publicUrl } — links curtos do próprio Worker são lidos direto do KV. */
+export async function parsePostLink(link, spec, opts = {}) {
   if (spec && typeof spec === 'object') return { type: null, spec };
   const m = String(link || '').match(/#(carrossel|cartao|texto)\?([^\s]+)/);
   if (!m) throw new Error('link não reconhecido: cole o link do app (#carrossel?spec=… ou #carrossel?specUrl=…) ou passe o spec');
   const params = new URLSearchParams(m[2]);
   if (params.get('spec')) return { type: m[1], spec: decodeSpec(params.get('spec')) };
   if (params.get('specUrl')) {
-    const r = await fetch(params.get('specUrl'));
+    const al = specUrlAllowed(params.get('specUrl'), opts.publicUrl);
+    if (!al.ok) throw new Error(al.motivo);
+    if (al.kvId && opts.store) { const j = await opts.store.get(al.kvId); if (!j) throw new Error('spec do link curto não encontrado (expirou?)'); return { type: m[1], spec: JSON.parse(j) }; }
+    const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 15000);
+    let r; try { r = await fetch(params.get('specUrl'), { signal: ctl.signal, redirect: 'error' }); } finally { clearTimeout(to); }
+    if (r.ok && +(r.headers.get('content-length') || 0) > 2e6) throw new Error('spec grande demais');
     if (!r.ok) throw new Error('não consegui baixar o spec do link (HTTP ' + r.status + ')');
     return { type: m[1], spec: await r.json() };
   }
@@ -210,7 +233,7 @@ export function createServer(opts = {}) {
     annotations: { title: 'Ver um post', ...RO, openWorldHint: true },
   }, async ({ link, spec }) => {
     try {
-      const r = await parsePostLink(link, spec);
+      const r = await parsePostLink(link, spec, { store: ctx.store, publicUrl: ctx.publicUrl });
       const type = r.type || (r.spec.text ? 'texto' : r.spec.slides ? 'carrossel' : 'cartao');
       const v = validate(type, r.spec, { fit: false });
       const out = { type, summary: summarize(type, v.spec || r.spec), foto: r.spec.foto || null, credito: r.spec.credito || null, legenda: r.spec.legenda || null, valido: v.ok, erros: v.errors || [], spec: r.spec };
@@ -229,7 +252,7 @@ export function createServer(opts = {}) {
     annotations: { title: 'Editar um post', ...RO, openWorldHint: true },
   }, async ({ link, spec, type, alteracoes }) => {
     try {
-      const r = await parsePostLink(link, spec);
+      const r = await parsePostLink(link, spec, { store: ctx.store, publicUrl: ctx.publicUrl });
       const t = type || r.type || (r.spec.text ? 'texto' : r.spec.slides ? 'carrossel' : 'cartao');
       const novo = patchSpec(r.spec, alteracoes);
       const v = validate(t, novo);

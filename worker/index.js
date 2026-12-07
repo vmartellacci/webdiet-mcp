@@ -5,7 +5,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker-provider.js';
 import { createServer, VERSION } from '../src/server.js';
 import { kvStore } from '../src/hosting.js';
-import { handleInstagram } from '../src/instagram.js';
+import { handleInstagram, refreshInstagramToken } from '../src/instagram.js';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -27,6 +27,8 @@ function allow(ip, perMin) {
 const json = (o, status = 200) => withCors(new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } }));
 
 export default {
+  // cron diário (wrangler.toml): renova o token longo do Instagram antes dos ~60 dias
+  async scheduled(event, env, ctx) { ctx.waitUntil(refreshInstagramToken(env).catch(() => {})); },
   async fetch(request, env) {
     const url = new URL(request.url);
     // Instagram da VivioMed: chave obrigatória + CORS só do app (v1.8) — antes do CORS aberto do MCP
