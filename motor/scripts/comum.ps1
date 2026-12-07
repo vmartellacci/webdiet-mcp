@@ -1,12 +1,13 @@
-# Funções comuns dos scripts do motor (carregado com ". $PSScriptRoot\comum.ps1").
+# (arquivo em ASCII de proposito: o PowerShell 5.1 le .ps1 sem BOM como ANSI)
+# Funcoes comuns dos scripts do motor (carregado com ". $PSScriptRoot\comum.ps1").
 $ErrorActionPreference = 'Stop'
-# Cada motor é uma instalação isolada: ...\motor-viviomed\codigo\motor  ou  ...\motor-pessoal\codigo\motor.
-# O nome do motor vem da pasta; porta, Tarefa Agendada, cofre de segredos, logs e cache são todos dele.
+# Cada motor e uma instalacao isolada: ...\motor-viviomed\codigo\motor  ou  ...\motor-pessoal\codigo\motor.
+# O nome do motor vem da pasta; porta, Tarefa Agendada, cofre de segredos, logs e cache sao todos dele.
 $script:Motor    = Split-Path -Parent $PSScriptRoot                     # ...\motor-<nome>\codigo\motor
 $script:Estado   = Split-Path -Parent (Split-Path -Parent $script:Motor) # ...\motor-<nome>
 $script:MotorId  = ((Split-Path -Leaf $script:Estado) -replace '^motor-', '').ToLower()
 $cfgMotores = @{ viviomed = @{ Porta = 47615; Tarefa = 'Motor-VivioMed'; Nome = 'motor VivioMed'; Protegido = $true }; pessoal = @{ Porta = 47616; Tarefa = 'Motor-Pessoal'; Nome = 'motor pessoal'; Protegido = $false } }
-if (-not $cfgMotores.ContainsKey($script:MotorId)) { Write-Host ("  XX  o código precisa estar em ...\motor-viviomed\codigo ou ...\motor-pessoal\codigo (está em {0})" -f $script:Motor) -ForegroundColor Red; exit 1 }
+if (-not $cfgMotores.ContainsKey($script:MotorId)) { Write-Host ("  XX  o codigo precisa estar em ...\motor-viviomed\codigo ou ...\motor-pessoal\codigo (esta em {0})" -f $script:Motor) -ForegroundColor Red; exit 1 }
 $script:Porta     = $cfgMotores[$script:MotorId].Porta
 $script:Tarefa    = $cfgMotores[$script:MotorId].Tarefa
 $script:NomeMotor = $cfgMotores[$script:MotorId].Nome
@@ -42,9 +43,9 @@ function Esperar-Parar([int]$segundos = 60) {
   return $false
 }
 function Mostrar-Status($s) {
-  if (-not $s) { Aviso 'motor não respondeu no painel local'; return }
+  if (-not $s) { Aviso 'motor nao respondeu no painel local'; return }
   $app = $s.navegador.app
-  Ok ("{0} v{1} pronto · ponte com o Worker: {2}" -f $script:NomeMotor, $s.versao, $(if ($s.ponte) { 'LIGADA' } else { 'desligada' }))
-  Ok ("app {0} (cópia {1}) · Chrome {2} · VivioMed: {3}" -f $app.versao, $app.copia, $s.navegador.navegador, $(if ($s.navegador.temaProtegido) { 'destravado' } else { 'indisponível' }))
-  Ok ("fila: {0} rodando, {1} esperando · feitos {2}, falhas {3}" -f $s.fila.rodando, $s.fila.esperando, $s.fila.feitos, $s.fila.falhas)
+  Ok ("{0} v{1} pronto - ponte com o Worker: {2}" -f $script:NomeMotor, $s.versao, $(if ($s.ponte) { 'LIGADA' } else { 'desligada' }))
+  Ok ("app {0} (copia {1}) - Chrome {2} - VivioMed: {3}" -f $app.versao, $app.copia, $s.navegador.navegador, $(if ($s.navegador.temaProtegido) { 'destravado' } else { 'indisponivel' }))
+  Ok ("fila: {0} rodando, {1} esperando - feitos {2}, falhas {3}" -f $s.fila.rodando, $s.fila.esperando, $s.fila.feitos, $s.fila.falhas)
 }
