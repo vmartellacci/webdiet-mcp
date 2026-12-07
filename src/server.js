@@ -9,9 +9,10 @@ import { searchPhotos } from './photos.js';
 import { searchArticles, readArticle } from './articles.js';
 import { createPost } from './compose.js';
 import { readLastType, proximoTipo } from './hosting.js';
+import { REELS_INPUT, reelsToStoryboard } from './reels-mcp.js';
 import { styleGuide, captionTemplate, artigoCarrosselPrompt, SCHEMA_DOC, EXAMPLE_GLP1 } from './style.js';
 
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 
 // create_post: "type" e "tema" são OBRIGATÓRIOS — a IA não consegue gerar sem
 // perguntar ao usuário. Sem eles o zod recusa a chamada (nunca assuma formato/tema).
@@ -221,19 +222,21 @@ export function createServer(opts = {}) {
   if (opts.motor) {
     server.registerTool('render_post', {
       title: 'Artes finais do post (imagens)',
-      description: 'Gera as artes FINAIS do post (JPEG 1080 pronto para o Instagram; PNG opcional) no motor de imagens do PC do Victor — o mesmo código e o mesmo resultado do botão Exportar do app — e devolve os links das imagens (válidos por 7 dias) mais prévias. Aceita o link do app (create_post/editar_post) ou type + spec. Se o motor estiver desligado, devolve o link do app para abrir no navegador. Nada é publicado.',
+      description: 'Gera as artes FINAIS do post (JPEG 1080 pronto para o Instagram; PNG opcional) no motor de imagens do PC do Victor — o mesmo código e o mesmo resultado do botão Exportar do app — e devolve os links das imagens (válidos por 7 dias) mais prévias. Formatos: carrossel (capa + lâminas), cartao (card único; com "foto" no spec vira post de foto única), texto; formato "story" = 1080×1920 (carrossel/cartão/texto). Para vídeo use render_reels. Aceita o link do app (create_post/editar_post) ou type + spec. Se o motor estiver desligado, devolve o link do app para abrir no navegador. Nada é publicado.',
       inputSchema: {
         link: z.string().optional().describe('Link do app (#carrossel?spec=… ou specUrl=…)'),
         type: z.enum(TYPES).optional(), spec: z.record(z.string(), z.any()).optional(),
+        formato: z.enum(['post', 'story']).optional().describe('post 1080×1350 (padrão) ou story 1080×1920'),
         png: z.boolean().optional().describe('Também gerar PNG (padrão: só JPEG)'),
         preview_width: z.number().int().min(160).max(1080).optional().describe('Largura das prévias inline (padrão 480)'),
       },
       annotations: { title: 'Artes finais', ...RO, openWorldHint: true },
-    }, async ({ link, type, spec, png, preview_width }) => {
+    }, async ({ link, type, spec, formato, png, preview_width }) => {
       let t = type, sp = spec;
       try {
         if (link || !sp) { const r = await parsePostLink(link, spec, { store: ctx.store, publicUrl: ctx.publicUrl }); t = t || r.type; sp = r.spec; }
         if (!t) t = sp.text ? 'texto' : sp.slides && sp.slides.length ? 'carrossel' : 'cartao';
+        if (formato) { sp = Object.assign({}, sp); if (t === 'texto') sp.format = formato; else sp.formato = formato; link = undefined; }
       } catch (e) { return { isError: true, content: [text('Não consegui ler o post: ' + e.message)] }; }
       const v = validate(t, sp, { fit: false });
       if (!v.ok) return { isError: true, content: [text('Spec inválido:\n- ' + v.errors.join('\n- '))] };
@@ -243,6 +246,27 @@ export function createServer(opts = {}) {
       const lines = out.imagens.map((im) => `${im.n}. ${(im.info && im.info.tipo) || 'lâmina'} ${im.width}×${im.height} — JPEG: ${im.jpg}${im.png ? ' · PNG: ' + im.png : ''}${im.info && im.info.overflow ? ' · TEXTO VAZANDO' : ''}${im.info && im.info.aviso ? ' · aviso: ' + im.info.aviso : ''}`);
       return { content: [text(`${out.imagens.length} arte(s) final(is) — ${summarize(t, v.spec)} (motor ${out.cache ? 'cache' : Math.round((out.tempos.total || 0)) + ' ms'}; links válidos por 7 dias):\n${lines.join('\n')}${out.avisos.length ? '\nAvisos: ' + out.avisos.join('; ') : ''}\nLink do app: ${appLink}\nNada foi publicado.`), ...out.previews.map((p) => ({ type: 'image', data: p.data, mimeType: 'image/jpeg' }))],
         structuredContent: { type: t, imagens: out.imagens, tempos: out.tempos, app: out.app, avisos: out.avisos, expira_em: out.expira_em, cache: !!out.cache, link: appLink } };
+    });
+    server.registerTool('render_reels', {
+      title: 'Reels (vídeo MP4) no motor VivioMed',
+      description: 'Gera um Reels do tema VivioMed: MP4 H.264 1080×1920, 30 fps, com movimento sutil da marca (entrada dos textos, barras crescendo, número contando, foto com leve aproximação e o momento de marca no fecho), mais a capa do Reels em JPEG. Só o motor VivioMed (PC do Victor) desenha vídeo; desligado, devolve um link do app com as cenas como carrossel Story para revisar. Cenas: a 1ª é "capa" (o gancho), depois texto/barras/numero e, por último, "fim" (com a linha de fonte). Números só do artigo; foto com crédito. Nada é publicado.',
+      inputSchema: REELS_INPUT,
+      annotations: { title: 'Reels (vídeo)', ...RO, openWorldHint: true },
+    }, async ({ cenas, handle, preview_width }) => {
+      const spec = { tema: 'viviomed', handle: handle || '@vivio.med', cenas };
+      const roteiro = reelsToStoryboard(spec);
+      const vr = validate('carrossel', roteiro, { fit: false });
+      const appLink = buildLink('carrossel', vr.ok ? vr.spec : roteiro, appUrl);
+      const out = await ctx.motor.render('reels', spec, { formats: ['jpg'], previewWidth: preview_width, maxPreviews: 1 });
+      if (!out.ok) {
+        const why = out.code === 'entrada' || out.code === 'reels' ? `O motor recusou o Reels: ${out.message}` : `Motor VivioMed indisponível (${out.message}).`;
+        return { isError: out.code === 'entrada', content: [text(`${why} O vídeo só sai do motor. Roteiro para revisar no app (cenas como carrossel Story): ${appLink}`)], structuredContent: { motor: out.code === 'offline' ? 'offline' : out.code, link: appLink, motivo: out.message } };
+      }
+      const v = out.imagens[0] || {}, inf = v.info || {};
+      const lines = [`Reels pronto — ${inf.duracao_s} s, ${inf.cenas} cenas, ${inf.video || 'MP4'} (motor ${out.cache ? 'cache' : Math.round(out.tempos.total || 0) + ' ms'}; links válidos por 7 dias):`,
+        `Vídeo (MP4): ${v.mp4}`, `Capa do Reels (JPEG): ${v.jpg}`, out.avisos.length ? 'Avisos: ' + out.avisos.join('; ') : 'Sem avisos.', `Roteiro no app (Story): ${appLink}`, 'Nada foi publicado.'];
+      return { content: [text(lines.join('\n')), ...out.previews.map((p) => ({ type: 'image', data: p.data, mimeType: 'image/jpeg' }))],
+        structuredContent: { type: 'reels', video: v.mp4, capa: v.jpg, info: inf, tempos: out.tempos, avisos: out.avisos, expira_em: out.expira_em, cache: !!out.cache, link: appLink } };
     });
     server.registerTool('status_motor', {
       title: 'Status do motor de imagens',
