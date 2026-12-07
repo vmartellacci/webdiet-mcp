@@ -6,6 +6,9 @@ import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validatio
 import { createServer, VERSION } from '../src/server.js';
 import { kvStore } from '../src/hosting.js';
 import { handleInstagram, refreshInstagramToken } from '../src/instagram.js';
+import { MotorHub } from '../src/motor-do.js';
+import { handleMotor, motorClient, allStatus } from '../src/motor-routes.js';
+export { MotorHub };
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -34,7 +37,9 @@ export default {
     // Instagram da VivioMed: chave obrigatória + CORS só do app (v1.8) — antes do CORS aberto do MCP
     if (url.pathname.startsWith('/instagram')) { const r = await handleInstagram(request, env); if (r) return r; }
     if (request.method === 'OPTIONS') return withCors(new Response(null, { status: 204 }));
-    if (url.pathname === '/' || url.pathname === '/healthz') return json({ name: 'webdiet-mcp', version: VERSION, runtime: 'cloudflare-workers', streamableHttp: '/mcp', render: false, docs: 'https://github.com/vmartellacci/webdiet-mcp' });
+    // v1.8 · motor de imagens do PC (WebSocket de saída do PC → Durable Object)
+    if (url.pathname.startsWith('/motor/')) { const r = await handleMotor(request, env); if (r) return r.status === 101 ? r : withCors(r); }
+    if (url.pathname === '/' || url.pathname === '/healthz') { const ms = await allStatus(env); return json({ name: 'webdiet-mcp', version: VERSION, runtime: 'cloudflare-workers', streamableHttp: '/mcp', render: !!(ms.viviomed.online || ms.pessoal.online), motores: { viviomed: { online: !!ms.viviomed.online, versao: ms.viviomed.versao || null, app: ms.viviomed.app ? ms.viviomed.app.versao : null }, pessoal: { online: !!ms.pessoal.online, versao: ms.pessoal.versao || null, app: ms.pessoal.app ? ms.pessoal.app.versao : null } }, docs: 'https://github.com/vmartellacci/webdiet-mcp' }); }
     const m = url.pathname.match(/^\/s\/([a-f0-9]{8,64})\.json$/);
     if (m && request.method === 'GET') { // spec hospedado para link curto (precisa do KV "SPECS")
       const j = env.SPECS ? await env.SPECS.get(m[1]) : null;
@@ -52,7 +57,7 @@ export default {
     if (request.method !== 'POST') return withCors(new Response(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: 'Use POST (servidor sem sessão)' }, id: null }), { status: 405, headers: { Allow: 'POST', 'Content-Type': 'application/json' } }));
     const server = createServer({ appUrl: env.APP_URL || undefined, jsonSchemaValidator: new CfWorkerJsonSchemaValidator(),
       store: env.SPECS ? kvStore(env.SPECS) : null, publicUrl: url.origin, githubToken: env.GITHUB_TOKEN, linkMax: +env.LINK_MAX || undefined,
-      igKey: env.MCP_KEY, igFetch: (u, init) => handleInstagram(new Request(u, init), env), photoKeys: { pexels: env.PEXELS_API_KEY, unsplash: env.UNSPLASH_ACCESS_KEY, pixabay: env.PIXABAY_API_KEY } });
+      motor: env.MOTOR ? motorClient(env, url.origin) : null, igKey: env.MCP_KEY, igFetch: (u, init) => handleInstagram(new Request(u, init), env), photoKeys: { pexels: env.PEXELS_API_KEY, unsplash: env.UNSPLASH_ACCESS_KEY, pixabay: env.PIXABAY_API_KEY } });
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     await server.connect(transport);
     const res = await transport.handleRequest(request);

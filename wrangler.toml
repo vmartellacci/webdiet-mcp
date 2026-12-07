@@ -30,3 +30,12 @@ id = "6a26bb9a9a5e409187ddaa623841a56c"
 # v1.8: renovação diária do token do Instagram (09:17 BRT)
 [triggers]
 crons = ["17 12 * * *"]
+
+# v1.8 · motor local: Durable Object que mantém o WebSocket do PC
+[[durable_objects.bindings]]
+name = "MOTOR"
+class_name = "MotorHub"
+
+[[migrations]]
+tag = "v1_motor"
+new_sqlite_classes = ["MotorHub"]
