@@ -9,6 +9,9 @@ APP_URL = "https://vmartellacci.github.io/texto-no-traco/"
 # Instagram da VivioMed (OAuth via Worker): preencha com o App ID do Meta App
 # (developers.facebook.com). O App Secret NUNCA vai aqui: npx wrangler secret put META_APP_SECRET
 META_APP_ID = "1118544430999851"
+# Configuração do Login do Facebook para Empresas (criada pelo Victor no app):
+# o diálogo OAuth usa config_id em vez de scope.
+META_CONFIG_ID = "2414311075971781"
 # Chave de acesso (obrigatória no deploy dos testadores): npx wrangler secret put MCP_KEY
 # Limite por IP: RATE_PER_MIN (padrão 120 chamadas/min)
 

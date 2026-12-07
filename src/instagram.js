@@ -31,10 +31,13 @@ const page = (title, body) => new Response(
 const errPage = (title, body, status = 400) => { const r = page(title, body); return new Response(r.body, { status, headers: r.headers }); };
 const corsJson = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } });
 
-export function connectUrl({ appId, redirectUri, state }) {
-  return DIALOG + '/dialog/oauth?' + new URLSearchParams({
-    client_id: appId, redirect_uri: redirectUri, scope: IG_SCOPES, response_type: 'code', state,
-  }).toString();
+export function connectUrl({ appId, redirectUri, state, configId }) {
+  // Com configuração do Login do Facebook para Empresas, o diálogo usa
+  // config_id (permissões e ativos vêm da configuração) em vez de scope.
+  const params = configId
+    ? { client_id: appId, config_id: configId, response_type: 'code', override_default_response_type: 'true', redirect_uri: redirectUri, state }
+    : { client_id: appId, redirect_uri: redirectUri, scope: IG_SCOPES, response_type: 'code', state };
+  return DIALOG + '/dialog/oauth?' + new URLSearchParams(params).toString();
 }
 
 async function graphJson(fetchImpl, path, params) {
@@ -70,7 +73,7 @@ export async function handleInstagram(request, env, fetchImpl = fetch) {
     }
     const state = crypto.randomUUID();
     await kv.put(IG_STATE_PREFIX + state, '1', { expirationTtl: IG_STATE_TTL });
-    return new Response(null, { status: 302, headers: { Location: connectUrl({ appId: env.META_APP_ID, redirectUri, state }) } });
+    return new Response(null, { status: 302, headers: { Location: connectUrl({ appId: env.META_APP_ID, redirectUri, state, configId: env.META_CONFIG_ID }) } });
   }
 
   if (url.pathname === '/instagram/callback' && request.method === 'GET') {

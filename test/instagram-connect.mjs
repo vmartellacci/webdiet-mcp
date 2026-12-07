@@ -70,6 +70,18 @@ let state;
   ok(await kv.get('instagram:state:' + state) !== null, 'B8 connect: state guardado em KV (anti-CSRF)');
 }
 
+// (B2) connect com configuração do Login para Empresas: diálogo usa config_id, sem scope
+{
+  const kv = mockKv();
+  const r = await handleInstagram(req('/instagram/connect'), env(kv, { META_CONFIG_ID: '2414311075971781' }));
+  ok(r.status === 302, 'B9 connect com config: redirect 302');
+  const u = new URL(r.headers.get('Location'));
+  ok(u.searchParams.get('config_id') === '2414311075971781', 'B10 connect com config: config_id presente');
+  ok(u.searchParams.get('scope') === null, 'B11 connect com config: sem scope (permissões vêm da configuração)');
+  ok(u.searchParams.get('override_default_response_type') === 'true', 'B12 connect com config: override_default_response_type=true');
+  ok(u.searchParams.get('redirect_uri') === 'https://webdiet-mcp.vmartellacci.workers.dev/instagram/callback', 'B13 connect com config: redirect_uri é o callback do Worker');
+}
+
 // (C) callback com state válido: troca os tokens, acha a conta e guarda no KV; página de sucesso em pt-BR com o @
 {
   const kv = mockKv();
