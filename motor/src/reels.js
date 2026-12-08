@@ -11,9 +11,9 @@ import { fileURLToPath } from 'node:url';
 import { log } from './log.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const PAGE_JS = path.resolve(HERE, '..', 'pagina', 'reels.js');
+const PAGE_JS = path.resolve(HERE, '..', 'pagina', 'reels.js'), PAGE_ESCALA = path.resolve(HERE, '..', 'pagina', 'escala.js');
 const ORIGIN = 'https://motor.local';
-const PAGE_HTML = '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>reels</title><body style="margin:0;background:#000"><canvas id="c"></canvas><script src="/reels.js"></script></body></html>';
+const PAGE_HTML = '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>reels</title><body style="margin:0;background:#000"><canvas id="c"></canvas><script src="/escala.js"></script><script src="/reels.js"></script></body></html>';
 export const REELS = { width: 1080, height: 1920, fps: 30 };
 
 /** URL de foto aceitável: https, host público (barra SSRF para a rede da casa/PC). */
@@ -83,6 +83,7 @@ export class ReelsRenderer {
         if (u.origin !== ORIGIN) return route.abort('blockedbyclient');
         if (u.pathname === '/' ) return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: PAGE_HTML });
         if (u.pathname === '/reels.js') return route.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body: fs.readFileSync(PAGE_JS) });
+        if (u.pathname === '/escala.js') return route.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body: fs.readFileSync(PAGE_ESCALA) });
         let m = u.pathname.match(/^\/marca\/([\w.-]+)$/);
         if (m) { const f = this.marca.serve(m[1]); return f ? route.fulfill({ status: 200, contentType: f.contentType, body: f.body }) : route.fulfill({ status: 404, body: '' }); }
         m = u.pathname.match(/^\/foto\/(\d{1,2})$/);
@@ -122,7 +123,7 @@ export class ReelsRenderer {
       const c0 = plan.cenas[0], posterAt = Math.round(Math.min(c0.ini + 1.6, Math.max(c0.ini, c0.fim - 0.7)) * REELS.fps);
       const poster = Buffer.from((await page.evaluate(([i, qq]) => window.MotorReels.lote(i, 1, qq), [posterAt, 0.92]))[0], 'base64');
       const slides = [{ n: 1, width: REELS.width, height: REELS.height, mp4, jpg: poster,
-        info: { tipo: 'reels', duracao_s: +plan.duracao.toFixed(2), fps: plan.fps, quadros: plan.quadros, cenas: plan.cenas.length, video: 'MP4 H.264 1080×1920 30 fps', capa: 'JPEG (quadro ' + posterAt + ')' } }];
+        info: { tipo: 'reels', duracao_s: +plan.duracao.toFixed(2), fps: plan.fps, quadros: plan.quadros, cenas: plan.cenas.length, video: 'MP4 H.264 1080×1920 30 fps', capa: 'JPEG (quadro ' + posterAt + ')', blocos: plan.cenas.map((c) => c.bloco) } }];
       const maxP = job.maxPreviews ?? this.cfg.maxPreviews, pw = job.previewWidth ?? this.cfg.previewWidth;
       if (maxP > 0) slides[0].preview = Buffer.from(await page.evaluate(([i, w]) => window.MotorReels.previa(i, w, 0.85), [posterAt, Math.min(pw, 540)]), 'base64');
       for (const [k, sec] of (job.frames || []).entries()) {

@@ -101,24 +101,51 @@
 
   // ---------- cenas
   function blocoBase(c) { return H - SAFE.bottom; }
+  // ---------- escala automática: texto curto cresce até ocupar PREENCHE da área segura (sem foto), nunca passa dela
+  const PREENCHE = 0.9, ESCALA_MAX = { capa: 1.5, texto: 1.6 };
+  function escalar(c, PH, base, scaled) {
+    const alvo = (H - SAFE.top - SAFE.bottom) * PREENCHE;
+    if (PH || c.escala === false || base.blockH >= alvo) return Object.assign({ s: 1 }, base);
+    const cabe = (s) => { const k = scaled(s); return k.blockH <= alvo && k.largura <= k.maxW + 0.5; };
+    const s = window.MotorEscala.maior(cabe, ESCALA_MAX[c.tipo] || 1.5);
+    return s > 1.01 ? Object.assign({ s }, scaled(s)) : Object.assign({ s: 1 }, base);
+  }
+  const largura = (...Ls) => Math.max(0, ...Ls.filter(Boolean).flatMap((L) => L.lines.map((ln) => ln.w)));
+  function posicao(c, PH, blockH) { const y0 = PH ? blocoBase(c) - blockH : (SAFE.top + H - SAFE.bottom - blockH) / 2; return y0; }
+  function comporCapa(c) {
+    const mx = W - 2 * SAFE.side, PH = !!FOTOS[c.i], tagH = c.tag ? 64 : 0;
+    const mk = (Lh, Ls, gap) => ({ Lh, Ls, gap, blockH: (Ls ? Ls.height + gap : 0) + Lh.height + tagH, largura: largura(Lh, Ls), maxW: mx });
+    const base = mk(fit(c.headline, { size: 96, weight: 560, emWeight: 560, lh: 1.08, track: -96 * 0.03, maxW: mx, balance: true }, 5),
+      c.sub ? layout(c.sub, { size: 38, weight: 400, emWeight: 500, lh: 1.4, track: 0, maxW: mx * 0.94 }) : null, 30);
+    const LH = (s) => layout(c.headline, { size: Math.round(96 * s), weight: 560, emWeight: 560, lh: 1.08, track: -96 * 0.03 * s, maxW: mx, balance: true });
+    const hcap = window.MotorEscala.maior((x) => largura(LH(x)) <= mx + 0.5, ESCALA_MAX.capa); // a palavra mais larga do título limita só o título
+    const k = escalar(c, PH, base, (s) => mk(LH(Math.min(s, hcap)),
+      c.sub ? layout(c.sub, { size: Math.round(38 * s), weight: 400, emWeight: 500, lh: 1.4, track: 0, maxW: mx * 0.94 }) : null, Math.round(30 * s)));
+    k.y0 = posicao(c, PH, k.blockH); return k;
+  }
+  function comporTexto(c) {
+    const mx = W - 2 * SAFE.side, PH = !!FOTOS[c.i], tagH = c.tag ? 64 : 0, tit = c.headline || c.titulo;
+    const mk = (Lh, Lb, gap) => ({ Lh, Lb, gap, blockH: (Lb ? Lb.height + gap : 0) + Lh.height + tagH, largura: largura(Lh, Lb), maxW: mx });
+    const base = mk(fit(tit, { size: 80, weight: 560, emWeight: 560, lh: 1.1, track: -80 * 0.03, maxW: mx, balance: true }, 4),
+      c.texto ? fit(c.texto, { size: 38, weight: 400, emWeight: 560, lh: 1.45, track: 0, maxW: mx * 0.96 }, PH ? 6 : 10) : null, 34);
+    const LH = (s) => layout(tit, { size: Math.round(80 * s), weight: 560, emWeight: 560, lh: 1.1, track: -80 * 0.03 * s, maxW: mx, balance: true });
+    const hcap = window.MotorEscala.maior((x) => largura(LH(x)) <= mx + 0.5, ESCALA_MAX.texto); // a palavra mais larga do título limita só o título
+    const k = escalar(c, PH, base, (s) => mk(LH(Math.min(s, hcap)),
+      c.texto ? layout(c.texto, { size: Math.round(38 * s), weight: 400, emWeight: 560, lh: 1.45, track: 0, maxW: mx * 0.96 }) : null, Math.round(34 * s)));
+    k.y0 = posicao(c, PH, k.blockH); return k;
+  }
   function cenaCapa(c, t, a) {
-    const PH = photo(c, t, a), x = SAFE.side, mx = W - 2 * SAFE.side;
-    const Lh = c._Lh || (c._Lh = fit(c.headline, { size: 96, weight: 560, emWeight: 560, lh: 1.08, track: -96 * 0.03, maxW: mx, balance: true }, 5));
-    const Ls = c.sub ? (c._Ls || (c._Ls = layout(c.sub, { size: 38, weight: 400, emWeight: 500, lh: 1.4, track: 0, maxW: mx * 0.94 }))) : null;
-    const blockH = (Ls ? Ls.height + 30 : 0) + Lh.height + (c.tag ? 64 : 0);
-    let y = PH ? blocoBase(c) - blockH : (SAFE.top + H - SAFE.bottom - blockH) / 2;
+    const PH = photo(c, t, a), x = SAFE.side, K2 = c._cm || (c._cm = comporCapa(c)), Lh = K2.Lh, Ls = K2.Ls;
+    let y = K2.y0;
     if (c.tag) { const e = enter(t, 0.12); overline(c.tag, x, y + e.dy, a * e.a); y += 64; }
-    { const e = enter(t, 0.22); drawText(Lh, x, y + e.dy, K.ink, K.accT, a * e.a); y += Lh.height + 30; }
+    { const e = enter(t, 0.22); drawText(Lh, x, y + e.dy, K.ink, K.accT, a * e.a); y += Lh.height + K2.gap; }
     if (Ls) { const e = enter(t, 0.36); drawText(Ls, x, y + e.dy, K.muted, K.ink, a * e.a); }
   }
   function cenaTexto(c, t, a) {
-    const PH = photo(c, t, a), x = SAFE.side, mx = W - 2 * SAFE.side;
-    const Lh = c._Lh || (c._Lh = fit(c.headline || c.titulo, { size: 80, weight: 560, emWeight: 560, lh: 1.1, track: -80 * 0.03, maxW: mx, balance: true }, 4));
-    const Lb = c.texto ? (c._Lb || (c._Lb = fit(c.texto, { size: 38, weight: 400, emWeight: 560, lh: 1.45, track: 0, maxW: mx * 0.96 }, PH ? 6 : 10))) : null;
-    const blockH = (Lb ? Lb.height + 34 : 0) + Lh.height + (c.tag ? 64 : 0);
-    let y = PH ? blocoBase(c) - blockH : (SAFE.top + H - SAFE.bottom - blockH) / 2; // sem foto: bloco no centro óptico da área segura
+    const PH = photo(c, t, a), x = SAFE.side, K2 = c._cm || (c._cm = comporTexto(c)), Lh = K2.Lh, Lb = K2.Lb;
+    let y = K2.y0; // sem foto: bloco no centro óptico da área segura
     if (c.tag) { const e = enter(t, 0.12); overline(c.tag, x, y + e.dy, a * e.a); y += 64; }
-    { const e = enter(t, 0.22); drawText(Lh, x, y + e.dy, K.ink, K.accT, a * e.a); y += Lh.height + 34; }
+    { const e = enter(t, 0.22); drawText(Lh, x, y + e.dy, K.ink, K.accT, a * e.a); y += Lh.height + K2.gap; }
     if (Lb) { const e = enter(t, 0.36); drawText(Lb, x, y + e.dy, K.muted, K.ink, a * e.a); }
   }
   function cenaBarras(c, t, a) {
@@ -231,9 +258,10 @@
       let t = 0; CENAS = (spec.cenas || []).map((c, i) => { const d = +c.duracao || ({ capa: 4, barras: 5, numero: 4, texto: 4.5, fim: 4 })[c.tipo]; const o = Object.assign({}, c, { i, dur: d, ini: t, fim: t + d, t0: i ? t - MV.slow / 1000 : 0, handle }); t += d; return o; });
       TOTAL = Math.round(t * FPS);
       FOTOS = await Promise.all(CENAS.map((c) => (c.foto ? loadImg('/foto/' + c.i) : null)));
+      CENAS.forEach((c) => { if (c.tipo === 'capa') c._cm = comporCapa(c); else if (c.tipo === 'texto') c._cm = comporTexto(c); });
       CENAS.forEach((c) => { if (c.foto && !FOTOS[c.i]) AVISOS.push('a foto da cena ' + (c.i + 1) + ' não carregou (saiu sem foto)'); });
       for (let i = 0; i < Math.min(TOTAL, 3); i++) frame(i); // aquece medidas e camadas
-      return { quadros: TOTAL, fps: FPS, duracao: TOTAL / FPS, largura: W, altura: H, cenas: CENAS.map((c) => ({ tipo: c.tipo, ini: c.ini, fim: c.fim })), avisos: AVISOS.slice() };
+      return { quadros: TOTAL, fps: FPS, duracao: TOTAL / FPS, largura: W, altura: H, cenas: CENAS.map((c) => ({ tipo: c.tipo, ini: c.ini, fim: c.fim, bloco: c._cm ? { y0: Math.round(c._cm.y0), y1: Math.round(c._cm.y0 + c._cm.blockH), escala: +c._cm.s.toFixed(2) } : null })), avisos: AVISOS.slice() };
     },
     /** Desenha os quadros [i0, i0+n) e devolve JPEGs em base64. */
     lote(i0, n, q) { const out = []; for (let i = i0; i < Math.min(TOTAL, i0 + n); i++) { frame(i); out.push(C.toDataURL('image/jpeg', q).split(',')[1]); } return out; },

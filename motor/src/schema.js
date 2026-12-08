@@ -51,6 +51,7 @@ export function validateReels(spec) {
       else { o.foto = String(c.foto); o.credito = str(c.credito, LIM.credito, k + '.credito', errs, true); }
       if (c.ajusteY != null) { const y = Number(c.ajusteY); if (!Number.isFinite(y) || y < -50 || y > 50) errs.push(k + '.ajusteY entre -50 e 50'); else o.ajusteY = y; }
     }
+    if (c.escala === false) o.escala = false; // opt-out da escala automática do texto (capa e texto)
     if (c.duracao != null) { const d = Number(c.duracao); if (!Number.isFinite(d) || d < DUR.min || d > DUR.max) errs.push(`${k}.duracao entre ${DUR.min} e ${DUR.max} s`); else o.duracao = d; }
     total += o.duracao || ({ capa: 4, barras: 5, numero: 4, texto: 4.5, fim: 4 })[c.tipo];
     out.push(o);
