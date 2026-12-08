@@ -12,7 +12,7 @@ import { readLastType, proximoTipo } from './hosting.js';
 import { REELS_INPUT, reelsToStoryboard } from './reels-mcp.js';
 import { styleGuide, captionTemplate, artigoCarrosselPrompt, SCHEMA_DOC, EXAMPLE_GLP1 } from './style.js';
 
-export const VERSION = '1.3.0';
+export const VERSION = '1.4.0';
 
 // create_post: "type" e "tema" são OBRIGATÓRIOS — a IA não consegue gerar sem
 // perguntar ao usuário. Sem eles o zod recusa a chamada (nunca assuma formato/tema).

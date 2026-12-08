@@ -2,7 +2,7 @@
 // checagem de números contra o artigo, link do app (ou specUrl) e legenda pronta.
 import { validate, summarize, TYPE_TITLES, FIT } from './schema.js';
 import { buildLink, buildSpecUrlLink } from './link.js';
-import { searchPhotos, scoreAudience, QUALITY_BAR } from './photos.js';
+import { searchPhotos, scoreAudience, packRejeita, QUALITY_BAR } from './photos.js';
 import { readArticle, numbersIn } from './articles.js';
 import { captionTemplate } from './style.js';
 import { hostSpec, recordLastType, DEFAULT_LINK_MAX } from './hosting.js';
@@ -41,31 +41,51 @@ export function withAudienceQuery(q, audience) {
   return audience && audience.length ? q + '|' + audience.map((a) => AUDIENCE_QUERIES[a] || a).join('|') : q;
 }
 
-// Temas comuns → buscas concretas que costumam ter foto livre (quando os termos do artigo não acham nada)
+// Fotografia Vivio Med (pack + gosto do Victor): close-up editorial do OBJETO do tema, ou médicos reais em consultório
+// de alto padrão; profundidade de campo rasa, luz natural e suave. Nunca corpo, balança, fita métrica, antes/depois,
+// nem comida/fruta para tema de remédio ou treino. Sem candidata que passe a barra, o post sai tipográfico.
+// Ordem importa: do objeto mais específico ao mais geral. Cada entrada: [detector do tema, consultas em inglês, rótulo].
 const TOPIC_PHOTOS = [
-  [/resistance|strength|muscle|exercis|training|physical activity|sarcopen/i, 'woman lifting dumbbells gym|strength training weights'],
-  [/creatin|supplement|protein powder|whey/i, 'protein shake supplement|dietary supplement capsules'],
-  [/diabet|glucose|insulin|glyc/i, 'blood glucose meter|diabetes test'],
-  [/obes|weight loss|body weight|adipos|bmi|glp-?1|semaglut|tirzepat/i, 'bathroom scale weight|measuring tape waist'],
-  [/sleep|circadian|insomn/i, 'person sleeping bed'],
-  [/ultra-?processed|fast food|snack|sugar|beverage|soda/i, 'fast food burger fries|processed food supermarket'],
-  [/coffee|caffeine/i, 'cup of coffee'],
-  [/thyroid|endocrin|hormon/i, 'doctor patient consultation'],
-  [/pregnan|infant|child|pediatr/i, 'mother baby'],
-  [/elder|older adults|aging|ageing/i, 'elderly people walking park'],
+  [/tirzepat|semaglut|retatrut|liraglut|dulaglut|glp-?1|ozempic|wegovy|mounjaro|zepbound|saxenda|incretin|anti-?obesity (drug|medic)/i, 'insulin pen|autoinjector|pen injector', 'caneta aplicadora', /\bpens?\b|inject|autoinject/i],
+  [/insulin/i, 'insulin pen|autoinjector', 'caneta de insulina', /\bpens?\b|inject|autoinject/i],
+  [/resistance|strength|muscle|lean mass|sarcopen|weight ?lifting|physical activity|exercis|training/i, 'dumbbell close up|dumbbells gym', 'halteres e equipamento', /dumbbell|kettlebell|barbell|weight/i],
+  [/creatin|supplement|protein powder|whey|vitamin|omega|capsule/i, 'dietary supplement capsules|supplement bottle', 'suplemento', /supplement|capsule|pill|vitamin|bottle/i],
+  [/sleep|circadian|insomn|bedtime/i, 'alarm clock bedside|alarm clock close up', 'despertador', /alarm clock|clock|bedside|bedroom|nightstand|night stand|\bbed\b/i],
+  [/glucose|\bdiabet|glyc|hba1c|\bcgm\b/i, 'glucose meter|glucometer test strip', 'glicosímetro', /glucose|glucometer|blood sugar|diabetes test/i],
+  [/blood pressure|hypertens|cardio|heart/i, 'blood pressure monitor|stethoscope', 'aparelho de pressão', /blood pressure|sphygmomanometer|stethoscope/i],
+  [/thyroid|endocrin|hormon|testosterone|menopaus/i, 'doctor patient consultation clinic|doctor office', 'consultório', /doctor|physician|clinic|consultation|medical office/i],
+      [/ultra-?processed|fast food|sugar|beverage|soda|diet\b|nutrition|food intake|eating|meal|fasting|mediterranean/i, 'healthy meal plate close up|olive oil close up', 'alimento (tema de dieta)'],
+  [/coffee|caffeine/i, 'coffee cup close up', 'café'],
 ];
+// Tema → o que a foto pode ser. objeto: foto do OBJETO; comidaOk só quando o assunto é alimentação.
+export function photoTopic(a, spec) {
+  const hay = [a && a.titulo, a && (a.palavras || []).join(' '), a && a.resumo, spec && spec.capa && spec.capa.headline, spec && spec.text].filter(Boolean).join(' ');
+  const hits = TOPIC_PHOTOS.filter(([re]) => re.test(hay));
+  const rotulos = hits.map(([, , r]) => r);
+  const comidaOk = hits.length > 0 && hits.every(([, , r]) => /alimento|café/.test(r)) || (hits.length === 0 && /diet|food|nutrition|meal/i.test(hay));
+  const objetos = hits.map((h) => h[3]).filter(Boolean);
+  return { queries: hits.map(([, q]) => q), rotulos, comidaOk, objeto: hits.length > 0 && !comidaOk, objetos };
+}
 export function photoFallbacks(a, spec) {
-  const hay = [a && a.titulo, a && (a.palavras || []).join(' '), spec && spec.capa && spec.capa.headline].filter(Boolean).join(' ');
-  const out = TOPIC_PHOTOS.filter(([re]) => re.test(hay)).map(([, q]) => q);
-  out.push('healthy food plate|vegetables fruits');
-  return out;
+  const t = photoTopic(a, spec);
+  return t.queries.length ? t.queries : (t.comidaOk ? ['healthy meal plate close up'] : []);
 }
 
-export function pickPhoto(fotos, tall, audience) {
+export function pickPhoto(fotos, tall, audience, topic = null) {
   // Barra de qualidade (Victor, 2026-12-07): foto abaixo da barra NÃO vira capa.
   // Sem candidata excelente, devolve null e o post sai tipográfico — nunca foto ruim.
-  const ok = fotos.filter((f) => (f.qualidade == null || f.qualidade >= QUALITY_BAR) && (f.largura >= 1080 || f.altura >= 1350));
-  const pool = ok.map((f, i) => ({ f, s: (f.qualidade || 60) + scoreAudience(f, audience) * 40 - i * 0.5 }));
+  // topic (photoTopic): aplica as regras do pack e barra absurdos (comida/fruta para remédio ou treino).
+  // Sem tema conhecido, as regras do pack valem do mesmo jeito (comida proibida): melhor tipográfico que absurdo.
+  const regras = topic ? { objeto: topic.objeto, comidaOk: topic.comidaOk } : { comidaOk: false };
+  // Tema de objeto: o título da foto precisa citar o objeto (caneta, halter, despertador…). Corta absurdos como a
+  // nebulosa "Dumbbell Nebula" (M27) ou o asteroide "HD 189733b" que aparecem na busca por halteres.
+  const objetos = (topic && topic.objeto && topic.objetos) || [];
+  const doObjeto = (f) => !objetos.length || objetos.some((re) => re.test(f.titulo || ''));
+  const ok = fotos.filter((f) => (f.qualidade == null || f.qualidade >= QUALITY_BAR) && (f.largura >= 1080 || f.altura >= 1350) && !packRejeita(f, regras) && doObjeto(f));
+  const pessoa = /\b(woman|women|man|men|girl|boy|elderly|senior|people|person|lady|couple|model|portrait|smiling|selfie|crowd|group|hands?|holding|body|torso)\b/i; // inclui mão/segurando/corpo: o objeto é o assunto, não a pessoa
+  // Pessoa genérica não é o objeto (ex.: "woman holding an alarm clock", "older woman on a sofa"): penaliza forte em tema de objeto.
+  const PESSOA_FORTE = 25;
+  const pool = ok.map((f, i) => ({ f, s: (f.qualidade || 60) + scoreAudience(f, audience) * 40 - i * 0.5 - (topic && topic.objeto && pessoa.test(f.titulo || '') && !/doctor|physician|clinic/i.test(f.titulo || '') ? PESSOA_FORTE : 0) }));
   pool.sort((a, b) => b.s - a.s);
   return pool.length ? pool[0].f : null;
 }
@@ -150,7 +170,7 @@ export function varyVisual(type, spec, seedText) {
     if (!spec.layout) spec.layout = spec.foto ? pick(VISUAL_LAYOUTS_FOTO, 3) : 'tipografico';
     if (!spec.swatch) spec.swatch = pick(VISUAL_SWATCHES, 0);
     if (!spec.formato) spec.formato = pick(VISUAL_FORMATOS, 5);
-    if (type === 'carrossel' && !spec.miolo) spec.miolo = pick(VISUAL_MIOLOS, 7);
+    if (type === 'carrossel' && !spec.miolo) spec.miolo = spec.tema === 'viviomed' ? 'escuro' : pick(VISUAL_MIOLOS, 7); // VivioMed: miolo escuro por padrão
     if (!spec.textoModo) spec.textoModo = 'auto';
   }
   return spec;
@@ -214,15 +234,19 @@ export async function createPost(input, ctx = {}) {
   let chosen = null, alternatives = [];
   if (input.photo) spec.foto = input.photo;
   if (!spec.foto && input.auto_photo !== false && !(type !== 'texto' && spec.layout === 'tipografico')) {
-    const audience = art ? populationTerms(art) : [];
+    const topic = photoTopic(art, spec);
+    const audience = art && !topic.objeto ? populationTerms(art) : [];
     const qBase = input.photo_query || (art ? photoQueryFromArticle(art) : type === 'texto' ? 'healthy food plate' : plain(spec.capa && spec.capa.headline));
     // a foto tem que combinar com o público do estudo: a busca por público entra como alternativa
     const q0 = input.photo_query ? qBase : withAudienceQuery(qBase, audience);
     try {
       const tall = (spec.formato || spec.format) === 'story' || type === 'texto';
-      const tries = [q0, ...(input.photo_query ? [] : photoFallbacks(art, spec))].filter((x, i, a) => x && a.indexOf(x) === i).slice(0, 3);
+      // objeto do tema primeiro (pack); as palavras do artigo ficam por último (acham títulos literais, não fotos editoriais)
+      // Sem foto do objeto que passe a barra: NÃO cai nas palavras do artigo (eram elas que traziam a banana da
+      // tirzepatida) — o post sai tipográfico. photo_query do usuário continua valendo, mas passa pelas regras do pack.
+      const tries = (input.photo_query ? [q0] : (photoFallbacks(art, spec).length ? photoFallbacks(art, spec) : [q0])).filter((x, i, a) => x && a.indexOf(x) === i).slice(0, 3);
       let q = q0, r = { fotos: [] };
-      for (q of tries) { r = await searchPhotos(q, 20, { tall, keys: ctx.photoKeys, cache: ctx.store }); chosen = pickPhoto(r.fotos, tall, audience); if (chosen) break; }
+      for (q of tries) { r = await searchPhotos(q, 20, { tall, keys: ctx.photoKeys, cache: ctx.store }); chosen = pickPhoto(r.fotos, tall, audience, topic); if (chosen) break; }
       alternatives = r.fotos.filter((f) => f !== chosen).slice(0, 6).map((f) => ({ url: f.url, thumb: f.thumb, credito: f.credito, licenca: f.licenca, banco: f.banco, qualidade: f.qualidade }));
       if (chosen) { applyPhotoChoice(spec, chosen);
         // regra do Unsplash: registrar o uso da foto escolhida (best-effort)

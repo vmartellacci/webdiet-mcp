@@ -73,11 +73,12 @@ export function normalize(type, spec) {
   const s = JSON.parse(JSON.stringify(spec));
   if (type === 'texto') {
     const out = Object.assign({ theme: 'webdiet', variant: 'grafite', mode: 'block', format: 'story', layout: 'sobre' }, s);
-    if (out.theme === 'viviomed' && out.handle === '@webdiet.com.br') delete out.handle; // a arroba é do tema; o app usa a do VivioMed
+    if (out.theme === 'viviomed' && (out.handle === '@webdiet.com.br' || /^@viviomed$/i.test(out.handle))) delete out.handle; // a arroba é do tema (@vivio.med); a grafia antiga @viviomed também sai
     return out;
   }
   const out = Object.assign({ estilo: 'ofit', layout: type === 'cartao' ? 'cartao' : 'sobre', swatch: 'grafite', miolo: 'claro', formato: 'post', textoModo: 'auto', handle: '@webdiet.com.br' }, s);
-  if (out.tema === 'viviomed' && out.handle === '@webdiet.com.br') delete out.handle; // a arroba é do tema; o app usa a do VivioMed
+  if (out.tema === 'viviomed' && (out.handle === '@webdiet.com.br' || /^@viviomed$/i.test(out.handle))) delete out.handle; // a arroba é do tema (@vivio.med); a grafia antiga @viviomed também sai
+  if (out.tema === 'viviomed' && !s.miolo) out.miolo = 'escuro'; // VivioMed: miolo escuro por padrão (o tema decide o visual; claro continua opção)
   if (type === 'cartao') out.slides = [];
   if (type === 'carrossel' && !out.capa.rodape) out.capa.rodape = 'Arraste para o lado';
   if (type === 'carrossel') out.slides.forEach((x) => { if (x.tipo === 'fonte') { if (!x.titulo) x.titulo = 'De onde vem *isso*'; if (!x.cta) x.cta = 'Salve e envie pra um colega'; if (!x.tag) x.tag = 'Fonte e limites'; } });

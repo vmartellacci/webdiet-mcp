@@ -10,6 +10,21 @@
 const UA = 'webdiet-mcp/1.0 (https://github.com/vmartellacci/webdiet-mcp; uso editorial VivioMed)';
 const BAD = /diagram|flow ?chart|chart|graph|table|figure|fig\.|logo|map|screenshot|forest plot|svg|infographic|poster|scheme|watermark|mockup|illustration|cartoon|vector|clipart|collage|banner|advertis|colorized|sepia|vintage photo|black and white photo|drawing|painting|oil painting|oil on canvas|, oil|render|3d model|military|army|soldier|navy|air force|police officer|warfare|combat/i;
 
+// Regras do pack Vivio Med (fotografia): nada de "antes e depois", corpos, balança, fita métrica na cintura,
+// salada sorridente nem jaleco/estetoscópio em fundo branco de banco de imagem.
+export const PACK_PROIBIDO = /before and after|before-and-after|before\/after|transformation|weight loss journey|\bscale\b|weighing|bathroom scale|measuring tape|tape measure|waist|belly|abdomen|stomach fat|body fat|naked|nude|topless|shirtless|underwear|lingerie|bikini|swimsuit|muscular back|six pack|obese (man|woman|person)|fat (man|woman)|sexy|nipples?|erotic|porn|nsfw|boudoir|amateur model|nightgown|mirror selfie|stethoscope on white|smiling salad|woman laughing alone with salad/i;
+// Comida/fruta só combina com tema de dieta; para remédio, treino ou clínica é um absurdo (ex.: banana na capa da tirzepatida).
+export const COMIDA = /banana|apple|orange|lemon|fruit|vegetable|veggie|salad|broccoli|carrot|tomato|avocado|berry|berries|food|meal|plate|dish|pizza|burger|fries|cake|bread|snack|breakfast|lunch|dinner|cooking|kitchen|restaurant|bowl|smoothie|juice|candy|chocolate|cookie|donut|sandwich/i;
+const PESSOA_GENERICA = /\b(woman|women|man|men|girl|boy|elderly|senior|people|person|lady|couple|model|portrait|smiling|selfie|crowd|group)\b/i;
+export function packRejeita(foto, { objeto = false, comidaOk = false } = {}) {
+  const t = (foto.titulo || '') + ' ' + (foto.autor || '');
+  if (PACK_PROIBIDO.test(t)) return 'pack: ' + (t.match(PACK_PROIBIDO) || [''])[0];
+  if (!comidaOk && COMIDA.test(foto.titulo || '')) return 'absurdo: comida/fruta para tema de remédio, treino ou clínica';
+  if (/\bnebula\b|telescope|galaxy|astronomy|hubble|\bbridge\b|\bchurch\b|manuscript|engraving|painting|poster|book cover|coin|stamp|railway|locomotive|aircraft/i.test(t)) return 'absurdo: assunto sem relação com saúde';
+  if (/\b1[6-9]\d\d\b/.test(foto.titulo || '')) return 'foto histórica (anterior a 1950)';
+  return '';
+}
+
 /** Barra mínima de qualidade (0–100) para uma foto poder virar capa. */
 export const QUALITY_BAR = 55;
 
@@ -87,7 +102,16 @@ async function openverse(q, { tall, n }) {
   });
 }
 
+const MODIF = /\b(close[- ]?up|macro|detail|editorial|shallow|depth|field|bokeh|soft|light|natural|photo|photograph|premium|clinic|high|quality)\b/gi;
 async function commons(q, { n }) {
+  const r1 = await commons1(q, { n });
+  if (r1.length >= 3) return r1;
+  const q2 = q.replace(MODIF, ' ').replace(/\s+/g, ' ').trim(); // o Commons usa E entre as palavras: modificadores zeram a busca
+  if (!q2 || q2.toLowerCase() === q.toLowerCase()) return r1;
+  const r2 = await commons1(q2, { n }); const seen = new Set(r1.map((x) => x.url));
+  return r1.concat(r2.filter((x) => !seen.has(x.url)));
+}
+async function commons1(q, { n }) {
   const p = new URLSearchParams({ action: 'query', generator: 'search', gsrsearch: `filetype:bitmap ${q}`, gsrnamespace: '6', gsrlimit: String(Math.min(50, n * 5)),
     prop: 'imageinfo', iiprop: 'url|size|extmetadata|mime', iiurlwidth: '1920', format: 'json', origin: '*' });
   const js = await getJson('https://commons.wikimedia.org/w/api.php?' + p);
@@ -124,11 +148,12 @@ export function bankRank(fonte) { return BANK_RANK[fonte] != null ? BANK_RANK[fo
 // profundidade de campo rasa, fundo limpo e desfocado, luz premium de banco
 // profissional, cor que conversa com a marca. Evitar: pessoa genérica sorrindo
 // para a câmera, foto de rua amadora, cena poluída, grupo.
-const TASTE_GOOD = /close.?up|macro|detail|pen|injection|syringe|device|product|still life|minimal|isolated|bokeh|shallow/i;
+const TASTE_GOOD = /close.?up|macro|detail|pen\b|injection|syringe|device|product|still life|minimal|bokeh|blurred|shallow|soft light|natural light|clinic|consultation|doctor.{0,20}(patient|office)/i;
+const TASTE_CATALOGO = /white background|isolated on white|cutout|clipart|stock photo/i;
 const TASTE_BAD = /street|festival|parade|tourist|selfie|smiling at camera|posing|group photo|snapshot/i;
 export function tasteScore(foto) {
   const t = (foto.titulo || '') + ' ' + (foto.banco || '');
-  return (TASTE_GOOD.test(t) ? 8 : 0) + (TASTE_BAD.test(t) ? -10 : 0);
+  return (TASTE_GOOD.test(t) ? 8 : 0) + (TASTE_BAD.test(t) ? -10 : 0) + (TASTE_CATALOGO.test(t) ? -6 : 0);
 }
 
 const tokens = (s) => String(s || '').toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter((w) => w.length > 2);
