@@ -5,9 +5,14 @@
 // - Tema protegido (VivioMed): a chave é derivada aqui da senha, igual ao app (PBKDF2-SHA256, mesmas
 //   voltas e sal do pacote), e entra só na memória do contexto daquele pedido. A senha nunca vai ao log.
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { log } from './log.js';
 
+const LIMA_JS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'pagina', 'lima.js');
+export const FUNDO_ORIGEM = 'https://motor.local';
 const VAULT_KEY = 'tnt.vk.v1';
 const LOCKABLE = new Set(['viviomed']);
 const TYPES = new Set(['carrossel', 'cartao', 'texto']);
@@ -16,8 +21,8 @@ export function encodeSpec(spec) { return Buffer.from(JSON.stringify(spec), 'utf
 export function themeOf(type, spec) { return String((type === 'texto' ? (spec.theme || spec.tema) : (spec.tema || spec.theme)) || '').toLowerCase(); }
 
 export class Renderer {
-  constructor(cfg, appCache, netCache, secrets) {
-    this.cfg = cfg; this.app = appCache; this.net = netCache; this.secrets = secrets;
+  constructor(cfg, appCache, netCache, secrets, fundos) {
+    this.cfg = cfg; this.app = appCache; this.net = netCache; this.secrets = secrets; this.fundos = fundos || null; // biblioteca de fundos de textura (opcional)
     this.browser = null; this.launching = null; this.pools = { aberto: [], protegido: [] };
     this.snap = null; this.vaultKeyB64 = null; this.filling = { aberto: false, protegido: false };
     this.stats = { pedidos: 0, ok: 0, falhas: 0, ms: [] };
@@ -67,8 +72,14 @@ export class Renderer {
     const ctx = await b.newContext({ viewport: { width: 430, height: 900 }, deviceScaleFactor: 1, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo', serviceWorkers: 'block', acceptDownloads: false });
     const origin = new URL(this.cfg.appUrl).origin;
     if (mode === 'protegido') await ctx.addInitScript(({ k, v, o }) => { try { if (location.origin === o) localStorage.setItem(k, v); } catch (e) {} }, { k: VAULT_KEY, v: this.vaultKeyB64, o: origin });
+    // conferência do Lima (página) e aviso ao app de que os fundos de textura do motor existem (só aqui; no navegador comum o app os ignora)
+    await ctx.addInitScript({ content: fs.readFileSync(LIMA_JS, 'utf8') + '\n;window.TNTMotor = { fundos: ' + (this.fundos && this.fundos.disponivel() ? 'true' : 'false') + ' };' });
     await ctx.route('**/*', async (route) => {
       const req = route.request(), url = req.url();
+      if (url.startsWith(FUNDO_ORIGEM + '/fundo/')) { // fundo de textura da biblioteca local (só ids do indice.json; nunca um caminho)
+        const m = /^\/fundo\/([a-z0-9][a-z0-9._-]{2,90})\.(jpg|png)$/.exec(new URL(url).pathname), f = m && this.fundos ? this.fundos.ler(m[1]) : null;
+        return f ? route.fulfill({ status: 200, contentType: f.contentType, body: f.body, headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } }) : route.fulfill({ status: 404, body: '' });
+      }
       const own = this.app.serve(snap, url);
       if (own) return route.fulfill({ status: own.status, contentType: own.contentType, body: own.body, headers: { 'Cache-Control': 'no-store' } });
       if (url.startsWith(this.cfg.workerUrl + '/instagram') || url.startsWith(this.cfg.workerUrl + '/mcp')) return route.abort('blockedbyclient'); // o motor nunca publica nem chama o MCP
@@ -131,7 +142,12 @@ export class Renderer {
     if (signal) { if (signal.aborted) onAbort(); signal.addEventListener('abort', onAbort, { once: true }); }
     const tempos = { pagina: Date.now() - t0 };
     try {
-      const hash = '#' + job.type + '?spec=' + encodeSpec(job.spec);
+      let spec = job.spec; const avisosFundo = []; let fundoUsado = false;
+      if (spec.fundo != null && spec.fundo !== false) { // fundo de textura (opt-in): o motor escolhe na biblioteca e calcula o véu de leitura; sem fundo, nada muda
+        if (this.fundos) { const r = this.fundos.paraPost(job.type, spec); spec = r.spec; avisosFundo.push(...r.avisos); fundoUsado = r.usado; }
+        else { spec = { ...spec }; delete spec.fundo; avisosFundo.push('fundo pedido, mas este motor não tem biblioteca de fundos; a peça saiu lisa'); }
+      }
+      const hash = '#' + job.type + '?spec=' + encodeSpec(spec);
       const t1 = Date.now();
       const opened = await w.page.evaluate((h) => window.TNTEngine.open(h), hash);
       tempos.abrir = Date.now() - t1;
@@ -156,6 +172,7 @@ export class Renderer {
         for (let i = 0; i < outs.length; i++) {
           const cv = outs[i].canvas, info = Object.assign({}, outs[i].info || {});
           if (o.checkFit && overflow(cv, info.tipo)) info.overflow = true;
+          if (o.lima && window.MotorLima) { const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; info.lima_pct = +window.MotorLima.pct(d, 3).toFixed(3); }
           const s = { n: i + 1, width: cv.width, height: cv.height, info };
           if (o.formats.includes('png')) s.png = await enc(cv, 'image/png');
           if (o.formats.includes('jpg')) s.jpg = await enc(cv, 'image/jpeg', o.q);
@@ -169,10 +186,14 @@ export class Renderer {
         }
         const fontsOk = document.fonts ? [...document.fonts].every((f) => f.status !== 'error') : true;
         return { slides, fontsOk, version: window.TNTEngine.version };
-      }, { formats: [...formats], q: this.cfg.jpegQuality, previewWidth: job.previewWidth ?? this.cfg.previewWidth, maxPreviews: job.maxPreviews ?? this.cfg.maxPreviews, checkFit: job.checkFit !== false && mode === 'aberto' }); // a régua de vazamento é calibrada no rodapé WebDiet; no VivioMed vale o aviso do próprio desenhador
+      }, { formats: [...formats], q: this.cfg.jpegQuality, previewWidth: job.previewWidth ?? this.cfg.previewWidth, maxPreviews: job.maxPreviews ?? this.cfg.maxPreviews, checkFit: job.checkFit !== false && mode === 'aberto', lima: !!fundoUsado }); // a régua de vazamento é calibrada no rodapé WebDiet; no VivioMed vale o aviso do próprio desenhador
       tempos.desenhar = Date.now() - t2;
       if (!res.slides.length) throw new Error('nada foi desenhado' + (w.errors.length ? ': ' + w.errors[0] : ''));
-      const avisos = [];
+      const avisos = [...avisosFundo];
+      if (fundoUsado) { // conferência final: Lima da arte pronta e se o fundo realmente entrou
+        for (const sl of res.slides) { if (sl.info && sl.info.lima_pct > 10) avisos.push(`lâmina ${sl.n}: Lima em ${sl.info.lima_pct}% da arte (limite 10%)`); if (sl.info && sl.info.fundo_aviso) avisos.push(`lâmina ${sl.n}: ${sl.info.fundo_aviso}`); }
+        if (!res.slides.some((sl) => sl.info && sl.info.fundo)) avisos.push('o fundo não foi aplicado em nenhuma lâmina (capa com foto, ou tema da peça sem fundo compatível)');
+      }
       if (opened && opened.note && opened.note.photoFailed) avisos.push('a foto do post não carregou (saiu sem foto)');
       if (opened && opened.note && opened.note.warnings && opened.note.warnings.length) avisos.push(...opened.note.warnings.map(String));
       if (!res.fontsOk) avisos.push('alguma fonte não carregou');

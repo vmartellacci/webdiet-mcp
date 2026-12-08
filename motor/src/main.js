@@ -11,6 +11,7 @@ import { startLocalHttp } from './localhttp.js';
 import { validateJob } from './schema.js';
 import { loadMarca } from './marca.js';
 import { ReelsRenderer } from './reels.js';
+import { Fundos } from './fundos.js';
 
 const startedAt = Date.now();
 let stopping = false;
@@ -24,12 +25,15 @@ async function main() {
 
   const app = new AppCache(cfg);
   const net = new NetCache(cfg);
-  const renderer = new Renderer(cfg, app, net, secrets);
+  const marca = loadMarca(cfg);
+  if (cfg.engine.protegido) log[marca.ok ? 'info' : 'warn']('marca VivioMed', marca.ok ? { pasta: marca.dir, versao: marca.versao } : { motivo: marca.motivo });
+  // fundos de textura (opt-in por pedido): biblioteca pré-gerada no ComfyUI, só leitura; só o motor VivioMed usa (precisa das cores da marca)
+  const fundos = cfg.engine.protegido ? new Fundos(cfg, marca) : null;
+  if (fundos) log[fundos.disponivel() ? 'info' : 'warn']('fundos de textura', fundos.info());
+  const renderer = new Renderer(cfg, app, net, secrets, fundos);
   const queue = new Queue({ concurrency: cfg.concurrency, max: cfg.queueMax, timeoutMs: cfg.jobTimeoutMs });
   // Reels: só no motor VivioMed (marca privada + ffmpeg na pasta do motor); fila própria, um vídeo por vez,
   // para um Reels nunca atrasar as imagens
-  const marca = loadMarca(cfg);
-  if (cfg.engine.protegido) log[marca.ok ? 'info' : 'warn']('marca VivioMed', marca.ok ? { pasta: marca.dir, versao: marca.versao } : { motivo: marca.motivo });
   const reelsQueue = new Queue({ concurrency: 1, max: cfg.reelsQueueMax, timeoutMs: cfg.reelsTimeoutMs });
 
   // 1ª cópia do app
@@ -42,7 +46,7 @@ async function main() {
   if (!snap) throw new Error('não consegui obter uma cópia do app');
   await renderer.ensureBrowser();
   await renderer.useSnapshot(snap);
-  const reels = new ReelsRenderer(cfg, renderer, marca);
+  const reels = new ReelsRenderer(cfg, renderer, marca, fundos);
   if (cfg.engine.protegido) log[reels.disponivel() ? 'info' : 'warn']('Reels', reels.info());
   log.info('app em uso', renderer.info().app);
 
@@ -54,7 +58,7 @@ async function main() {
       if (!r.changed) return;
       log.info('nova versão do app encontrada', { de: snap.version, para: r.snap.version, app: r.snap.meta.appVersion });
       // fumaça: desenha um cartão tipográfico WebDiet antes de trocar
-      const probe = new Renderer(cfg, app, net, secrets);
+      const probe = new Renderer(cfg, app, net, secrets, fundos);
       await probe.ensureBrowser();
       await probe.useSnapshot(r.snap);
       await probe.render({ type: 'cartao', spec: { tema: cfg.engine.protegido ? 'viviomed' : 'webdiet', capa: { tag: 'Teste', headline: 'Fumaça do *motor*', sub: 'ok' }, layout: 'tipografico' }, formats: ['jpg'], maxPreviews: 0 });
@@ -72,7 +76,8 @@ async function main() {
     ponte: bridge.online(),
     fila: queue.size(),
     fila_reels: reelsQueue.size(),
-    formatos: ['carrossel', 'cartao', 'texto', 'story', 'foto'].concat(reels.disponivel() ? ['reels'] : []),
+    formatos: ['carrossel', 'cartao', 'texto', 'story', 'foto'].concat(reels.disponivel() ? ['reels'] : []).concat(fundos && fundos.disponivel() ? ['fundo'] : []),
+    fundos: fundos ? fundos.info() : undefined,
     reels: cfg.engine.protegido ? reels.info() : undefined,
     navegador: renderer.info(),
     rede: net.stats(),

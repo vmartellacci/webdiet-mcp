@@ -8,7 +8,7 @@
   const W = 1080, H = 1920, FPS = 30;
   // zonas seguras do Reels (interface do Instagram em cima e embaixo)
   const SAFE = { top: 250, bottom: 380, side: 90 };
-  let C, X, T, MV, MARK, WM, FOTOS = [], CENAS = [], TOTAL = 0, AVISOS = [];
+  let C, X, T, MV, MARK, WM, FOTOS = [], FUNDOS = [], CENAS = [], TOTAL = 0, AVISOS = [];
 
   // ---------- curvas de movimento (cubic-bezier, igual ao CSS)
   function bezier(p1x, p1y, p2x, p2y) {
@@ -73,14 +73,33 @@
     return w;
   }
   // ---------- foto: cobre a faixa de cima, leve aproximação (Ken Burns) e degradê para o grafite
-  function cover(img, x, y, w, h, scale, ajusteY) {
+  function cover(img, x, y, w, h, scale, ajusteY, cx) {
     const r = Math.max(w / img.naturalWidth, h / img.naturalHeight) * scale, dw = img.naturalWidth * r, dh = img.naturalHeight * r;
     const fy = clamp(0.5 + (ajusteY || 0) / 100, 0, 1);
-    X.drawImage(img, x + (w - dw) / 2, y + (h - dh) * fy, dw, dh);
+    (cx || X).drawImage(img, x + (w - dw) / 2, y + (h - dh) * fy, dw, dh);
+  }
+  // ---------- fundo de textura (opt-in, pré-gerado no ComfyUI; só abstrato): textura + véu na cor de fundo do tema (véu calculado pelo motor para o texto ler bem)
+  function fundoDe(c, a) {
+    const im = c && FUNDOS[c.i]; if (!im || !(a > 0)) return;
+    X.save(); X.globalAlpha = a; cover(im, 0, 0, W, H, 1, 0); X.fillStyle = rgba(K.bg, c.fundo.veu); X.fillRect(0, 0, W, H); X.restore();
+  }
+  // transição: o fundo da cena que entra aparece por cima do que sai; sem fundo na que entra, o da que sai some junto
+  function fundoTransicao(c, nx, p) { if (nx) { fundoDe(c, FUNDOS[nx.i] ? 1 : 1 - p); fundoDe(nx, p); } else fundoDe(c, 1); }
+  // foto sobre fundo de textura: em vez de esmaecer para o grafite liso, a foto some (máscara) e deixa a textura aparecer
+  function fotoSobreFundo(c, img, PH, k) {
+    const oc = document.createElement('canvas'); oc.width = W; oc.height = PH; const ox = oc.getContext('2d');
+    ox.filter = 'saturate(0.92)'; cover(img, 0, 0, W, PH, 1.06 - 0.06 * k, c.ajusteY, ox); ox.filter = 'none';
+    ox.globalCompositeOperation = 'destination-out';
+    const g = ox.createLinearGradient(0, PH * 0.42, 0, PH); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.55, 'rgba(0,0,0,0.55)'); g.addColorStop(0.85, 'rgba(0,0,0,0.92)'); g.addColorStop(1, 'rgba(0,0,0,1)');
+    ox.fillStyle = g; ox.fillRect(0, 0, W, PH + 1);
+    const g2 = ox.createLinearGradient(0, 0, 0, 320); g2.addColorStop(0, 'rgba(0,0,0,0.5)'); g2.addColorStop(1, 'rgba(0,0,0,0)'); ox.fillStyle = g2; ox.fillRect(0, 0, W, 320);
+    X.drawImage(oc, 0, 0);
   }
   function photo(c, t, alpha) {
     const img = FOTOS[c.i]; if (!img) return 0;
     const PH = c.tipo === 'capa' ? 1240 : 1060, k = prog(t, 0, c.dur + 0.6);
+    if (FUNDOS[c.i]) { X.save(); X.globalAlpha *= alpha; fotoSobreFundo(c, img, PH, k); X.restore(); X.save(); X.globalAlpha *= alpha; }
+    else {
     X.save(); X.globalAlpha *= alpha; X.filter = 'saturate(0.92)';
     X.beginPath(); X.rect(0, 0, W, PH); X.clip();
     cover(img, 0, 0, W, PH, 1.06 - 0.06 * k, c.ajusteY); X.restore();
@@ -88,6 +107,7 @@
     const g = X.createLinearGradient(0, PH * 0.42, 0, PH); g.addColorStop(0, rgba(K.bg, 0)); g.addColorStop(0.55, rgba(K.bg, 0.55)); g.addColorStop(0.85, rgba(K.bg, 0.92)); g.addColorStop(1, rgba(K.bg, 1));
     X.fillStyle = g; X.fillRect(0, 0, W, PH + 1);
     const g2 = X.createLinearGradient(0, 0, 0, 320); g2.addColorStop(0, rgba(K.bg, 0.5)); g2.addColorStop(1, rgba(K.bg, 0)); X.fillStyle = g2; X.fillRect(0, 0, W, 320);
+    }
     if (c.credito) { X.font = MONO(400, 22); X.letterSpacing = '0px'; const tw = X.measureText(c.credito).width; X.fillStyle = rgba(K.bg, 0.6); rr(SAFE.side - 14, SAFE.top - 8, tw + 28, 40, 8); X.fill(); X.fillStyle = rgba(K.ink, 0.88); X.fillText(c.credito, SAFE.side, SAFE.top + 20); }
     X.restore(); return PH;
   }
@@ -227,8 +247,8 @@
     const k = CENAS.findIndex((c) => t >= c.ini && t < c.fim); const c = CENAS[k < 0 ? CENAS.length - 1 : k];
     const nx = CENAS[(k < 0 ? CENAS.length - 1 : k) + 1];
     // relógio de cada cena começa quando ela começa a entrar (início da transição), então nada "recomeça" no corte
-    if (nx && t > c.fim - XF) { const p = easeStd(prog(t, c.fim - XF, XF)), po = easeStd(prog(t, c.fim - XF, XF * 0.6)); DRAW[c.tipo](c, t - c.t0, 1 - po); DRAW[nx.tipo](nx, t - nx.t0, p); } // a cena que sai some mais rápido: os textos não se sobrepõem
-    else DRAW[c.tipo](c, t - c.t0, 1);
+    if (nx && t > c.fim - XF) { const p = easeStd(prog(t, c.fim - XF, XF)), po = easeStd(prog(t, c.fim - XF, XF * 0.6)); fundoTransicao(c, nx, p); DRAW[c.tipo](c, t - c.t0, 1 - po); DRAW[nx.tipo](nx, t - nx.t0, p); } // a cena que sai some mais rápido: os textos não se sobrepõem
+    else { fundoDe(c, 1); DRAW[c.tipo](c, t - c.t0, 1); }
   }
 
   async function loadImg(src) { const im = new Image(); im.src = src; try { await im.decode(); return im; } catch (e) { return null; } } // decode(): bitmap pronto antes do 1º quadro
@@ -258,6 +278,8 @@
       let t = 0; CENAS = (spec.cenas || []).map((c, i) => { const d = +c.duracao || ({ capa: 4, barras: 5, numero: 4, texto: 4.5, fim: 4 })[c.tipo]; const o = Object.assign({}, c, { i, dur: d, ini: t, fim: t + d, t0: i ? t - MV.slow / 1000 : 0, handle }); t += d; return o; });
       TOTAL = Math.round(t * FPS);
       FOTOS = await Promise.all(CENAS.map((c) => (c.foto ? loadImg('/foto/' + c.i) : null)));
+      FUNDOS = await Promise.all(CENAS.map((c) => (c.fundo ? loadImg('/fundo/' + c.i) : null)));
+      CENAS.forEach((c) => { if (c.fundo && !FUNDOS[c.i]) AVISOS.push('o fundo da cena ' + (c.i + 1) + ' não carregou (saiu liso)'); });
       CENAS.forEach((c) => { if (c.tipo === 'capa') c._cm = comporCapa(c); else if (c.tipo === 'texto') c._cm = comporTexto(c); });
       CENAS.forEach((c) => { if (c.foto && !FOTOS[c.i]) AVISOS.push('a foto da cena ' + (c.i + 1) + ' não carregou (saiu sem foto)'); });
       for (let i = 0; i < Math.min(TOTAL, 3); i++) frame(i); // aquece medidas e camadas
@@ -267,6 +289,8 @@
     lote(i0, n, q) { const out = []; for (let i = i0; i < Math.min(TOTAL, i0 + n); i++) { frame(i); out.push(C.toDataURL('image/jpeg', q).split(',')[1]); } return out; },
     /** Prévia pequena (JPEG base64) do quadro i, com largura w. */
     previa(i, w, q) { frame(i); const h = Math.round(w * H / W), c2 = document.createElement('canvas'); c2.width = w; c2.height = h; const x2 = c2.getContext('2d'); x2.imageSmoothingQuality = 'high'; x2.drawImage(C, 0, 0, w, h); return c2.toDataURL('image/jpeg', q).split(',')[1]; },
+    /** Percentual de Lima (0–100) do quadro i (conferência da regra da marca: < 10%). */
+    limaPct(i) { frame(i); return window.MotorLima.pct(X.getImageData(0, 0, W, H).data, 3); },
     avisos() { return AVISOS.slice(); },
   };
 })();

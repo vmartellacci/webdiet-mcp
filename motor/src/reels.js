@@ -11,9 +11,9 @@ import { fileURLToPath } from 'node:url';
 import { log } from './log.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const PAGE_JS = path.resolve(HERE, '..', 'pagina', 'reels.js'), PAGE_ESCALA = path.resolve(HERE, '..', 'pagina', 'escala.js');
+const PAGE_JS = path.resolve(HERE, '..', 'pagina', 'reels.js'), PAGE_ESCALA = path.resolve(HERE, '..', 'pagina', 'escala.js'), PAGE_LIMA = path.resolve(HERE, '..', 'pagina', 'lima.js');
 const ORIGIN = 'https://motor.local';
-const PAGE_HTML = '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>reels</title><body style="margin:0;background:#000"><canvas id="c"></canvas><script src="/escala.js"></script><script src="/reels.js"></script></body></html>';
+const PAGE_HTML = '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>reels</title><body style="margin:0;background:#000"><canvas id="c"></canvas><script src="/escala.js"></script><script src="/lima.js"></script><script src="/reels.js"></script></body></html>';
 export const REELS = { width: 1080, height: 1920, fps: 30 };
 
 /** URL de foto aceitável: https, host público (barra SSRF para a rede da casa/PC). */
@@ -37,8 +37,8 @@ export function findFfmpeg(cfg) {
 export function ffmpegVersion(bin) { try { const r = spawnSync(bin, ['-hide_banner', '-version'], { encoding: 'utf8', timeout: 10000, windowsHide: true }); return r.status === 0 ? String(r.stdout).split('\n')[0].trim() : null; } catch (e) { return null; } }
 
 export class ReelsRenderer {
-  constructor(cfg, renderer, marca) {
-    this.cfg = cfg; this.renderer = renderer; this.marca = marca;
+  constructor(cfg, renderer, marca, fundos) {
+    this.cfg = cfg; this.renderer = renderer; this.marca = marca; this.fundos = fundos || null; // fundos: biblioteca de texturas (opcional)
     this.ffmpeg = marca && marca.ok ? findFfmpeg(cfg) : null;
     this.ffmpegVersao = this.ffmpeg ? ffmpegVersion(this.ffmpeg) : null;
     this.fotoDir = path.join(cfg.stateDir, 'cache', 'fotos'); fs.mkdirSync(this.fotoDir, { recursive: true });
@@ -71,7 +71,11 @@ export class ReelsRenderer {
   /** job: { spec (já validado), previewWidth, maxPreviews, frames: [segundos] } */
   async render(job, signal) {
     if (!this.disponivel()) throw Object.assign(new Error('Reels indisponível neste motor: ' + this.motivo()), { code: 'reels' });
-    const t0 = Date.now(), tempos = {}, spec = job.spec;
+    const t0 = Date.now(), tempos = {}; let spec = job.spec; const avisosFundo = []; let fundoArq = [];
+    if (spec.fundo !== undefined || (spec.cenas || []).some((c) => c.fundo !== undefined)) { // fundo de textura (opt-in): escolhe na biblioteca pré-gerada, véu de leitura por cena
+      if (this.fundos) { const r = this.fundos.paraReels(spec); spec = r.spec; avisosFundo.push(...r.avisos); fundoArq = r.arquivos; }
+      else { spec = { ...spec, cenas: spec.cenas.map((c) => { const o = { ...c }; delete o.fundo; return o; }) }; delete spec.fundo; avisosFundo.push('fundo pedido, mas este motor não tem biblioteca de fundos; o Reels saiu liso'); }
+    }
     const b = await this.renderer.ensureBrowser();
     const ctx = await b.newContext({ viewport: { width: 400, height: 400 }, deviceScaleFactor: 1, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo', serviceWorkers: 'block', acceptDownloads: false });
     let ff = null, out = null; const kill = () => { ctx.close().catch(() => {}); if (ff) try { ff.kill('SIGKILL'); } catch (e) {} };
@@ -84,10 +88,13 @@ export class ReelsRenderer {
         if (u.pathname === '/' ) return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: PAGE_HTML });
         if (u.pathname === '/reels.js') return route.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body: fs.readFileSync(PAGE_JS) });
         if (u.pathname === '/escala.js') return route.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body: fs.readFileSync(PAGE_ESCALA) });
+        if (u.pathname === '/lima.js') return route.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body: fs.readFileSync(PAGE_LIMA) });
         let m = u.pathname.match(/^\/marca\/([\w.-]+)$/);
         if (m) { const f = this.marca.serve(m[1]); return f ? route.fulfill({ status: 200, contentType: f.contentType, body: f.body }) : route.fulfill({ status: 404, body: '' }); }
         m = u.pathname.match(/^\/foto\/(\d{1,2})$/);
         if (m && fotos[+m[1]]) { try { const f = await this._foto(fotos[+m[1]]); return route.fulfill({ status: 200, contentType: f.contentType, body: f.body }); } catch (e) { log.warn('reels: foto falhou', { erro: e.message }); return route.fulfill({ status: 502, body: '' }); } }
+        m = u.pathname.match(/^\/fundo\/(\d{1,2})$/); // fundo de textura da cena n (só da biblioteca; a página não escolhe arquivo)
+        if (m && fundoArq[+m[1]] && this.fundos) { const f = this.fundos.ler(fundoArq[+m[1]].id); return f ? route.fulfill({ status: 200, contentType: f.contentType, body: f.body }) : route.fulfill({ status: 404, body: '' }); }
         return route.fulfill({ status: 404, body: '' });
       });
       const page = await ctx.newPage(); const errors = []; page.on('pageerror', (e) => errors.push(String(e && e.message || e)));
@@ -130,7 +137,14 @@ export class ReelsRenderer {
         const i = Math.max(0, Math.min(N - 1, Math.round(sec * REELS.fps)));
         slides.push({ n: k + 2, width: REELS.width, height: REELS.height, jpg: Buffer.from((await page.evaluate(([a, qq]) => window.MotorReels.lote(a, 1, qq), [i, 0.92]))[0], 'base64'), info: { tipo: 'quadro', t: sec, quadro: i } });
       }
-      const avisos = (await page.evaluate(() => window.MotorReels.avisos())).concat(errors.length ? ['erro de script na página do Reels: ' + errors[0]] : []);
+      const temFundo = fundoArq.some(Boolean);
+      if (temFundo) { // Lima da arte pronta (poster + quadros de conferência): regra da marca, abaixo de 10%
+        slides[0].info.fundos = plan.cenas.map((c, i) => (fundoArq[i] ? { id: fundoArq[i].id, veu: fundoArq[i].veu, contraste: fundoArq[i].contraste } : null));
+        const pcs = await page.evaluate((is) => is.map((i) => window.MotorReels.limaPct(i)), [posterAt, ...(job.frames || []).map((sec) => Math.max(0, Math.min(N - 1, Math.round(sec * REELS.fps))))]);
+        slides[0].info.lima_pct = +Math.max(...pcs).toFixed(3);
+        if (slides[0].info.lima_pct > 10) avisosFundo.push('Lima acima de 10% num quadro do Reels (' + slides[0].info.lima_pct + '%)');
+      }
+      const avisos = avisosFundo.concat(await page.evaluate(() => window.MotorReels.avisos())).concat(errors.length ? ['erro de script na página do Reels: ' + errors[0]] : []);
       tempos.total = Date.now() - t0;
       out = { slides, tema: 'viviomed', modo: 'reels', app: { versao: 'reels', motor: 'pagina/reels.js', ffmpeg: this.ffmpegVersao }, avisos: [...new Set(avisos)], tempos };
       return out;
