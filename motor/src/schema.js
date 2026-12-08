@@ -3,6 +3,7 @@
 // Formatos: carrossel / cartao / texto (desenhados pelo app; story = spec.formato "story", foto = cartão com foto)
 // e reels (vídeo MP4, desenhado pelo próprio motor VivioMed).
 import { fotoUrlOk } from './reels.js';
+import { parseSeletor } from './fundos.js';
 
 const TYPES = new Set(['carrossel', 'cartao', 'texto', 'reels']);
 const FORMATS = new Set(['jpg', 'jpeg', 'png']);
@@ -51,6 +52,7 @@ export function validateReels(spec) {
       else { o.foto = String(c.foto); o.credito = str(c.credito, LIM.credito, k + '.credito', errs, true); }
       if (c.ajusteY != null) { const y = Number(c.ajusteY); if (!Number.isFinite(y) || y < -50 || y > 50) errs.push(k + '.ajusteY entre -50 e 50'); else o.ajusteY = y; }
     }
+    if (c.fundo !== undefined) { const f = parseSeletor(c.fundo); if (!f.ok) errs.push(`${k}.` + f.erro); else o.fundo = c.fundo === null ? false : c.fundo; } // fundo de textura só desta cena (false = liso)
     if (c.escala === false) o.escala = false; // opt-out da escala automática do texto (capa e texto)
     if (c.duracao != null) { const d = Number(c.duracao); if (!Number.isFinite(d) || d < DUR.min || d > DUR.max) errs.push(`${k}.duracao entre ${DUR.min} e ${DUR.max} s`); else o.duracao = d; }
     total += o.duracao || ({ capa: 4, barras: 5, numero: 4, texto: 4.5, fim: 4 })[c.tipo];
@@ -59,8 +61,12 @@ export function validateReels(spec) {
   if (total > DUR.total) errs.push(`Reels com ${total.toFixed(1)} s (máximo ${DUR.total} s)`);
   const handle = str(spec.handle, LIM.handle, 'handle', errs);
   if (handle && !/^@[\w.]{1,29}$/.test(handle)) errs.push('handle no formato @perfil');
+  const fundo = spec.fundo === undefined ? undefined : parseSeletor(spec.fundo);
+  if (fundo && !fundo.ok) errs.push(fundo.erro);
   if (errs.length) return { ok: false, erros: errs };
-  return { ok: true, spec: { tema: 'viviomed', handle: handle || '@vivio.med', cenas: out } };
+  const res = { tema: 'viviomed', handle: handle || '@vivio.med', cenas: out };
+  if (fundo && fundo.sel) res.fundo = spec.fundo; // fundo de textura padrão: capa e cenas de texto (cada cena pode trocar com `fundo`)
+  return { ok: true, spec: res };
 }
 
 export function validateJob(body) {
@@ -72,6 +78,7 @@ export function validateJob(body) {
   let s; try { s = JSON.stringify(spec); } catch (e) { return { ok: false, erro: 'spec não serializável' }; }
   if (s.length > 2e6) return { ok: false, erro: 'spec grande demais (> 2 MB)' };
   if (/^data:/.test(String(spec.foto || '')) && String(spec.foto).length > 1.5e6) return { ok: false, erro: 'foto embutida grande demais; use uma URL https' };
+  if (type !== 'reels' && spec.fundo !== undefined) { const f = parseSeletor(spec.fundo); if (!f.ok) return { ok: false, erro: f.erro }; }
   let frames;
   if (type === 'reels') {
     const r = validateReels(spec); if (!r.ok) return { ok: false, erro: 'Reels: ' + r.erros.join('; ') };

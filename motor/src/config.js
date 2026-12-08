@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-export const MOTOR_VERSION = '1.2.0';
+export const MOTOR_VERSION = '1.3.0';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const CODE_DIR = path.resolve(HERE, '..');
 
@@ -46,6 +46,7 @@ const DEFAULTS = {
   jpegQuality: 0.92,         // mesma qualidade do botão Publicar do app (o Instagram só aceita JPEG)
   browserChannel: 'chrome',  // Chrome instalado; 'msedge' como reserva
   photoCacheMB: 400,
+  fundosDir: null,           // biblioteca de fundos de textura (indice.json + JPEG), pré-gerada no ComfyUI; null = <pasta do motor>\fundos se existir
   logKeepDays: 14,
   logMaxMB: 20,
 };
@@ -65,9 +66,12 @@ export function loadConfig() {
   if (process.env.MOTOR_APP_DIR) env.appDir = process.env.MOTOR_APP_DIR;
   if (process.env.MOTOR_FFMPEG) env.ffmpegPath = process.env.MOTOR_FFMPEG;
   if (process.env.MOTOR_MARCA_DIR) env.marcaDir = process.env.MOTOR_MARCA_DIR;
+  if (process.env.MOTOR_FUNDOS_DIR) env.fundosDir = process.env.MOTOR_FUNDOS_DIR;
   if (process.env.MOTOR_OFFLINE === '1') env.offline = true; // só local (testes): não conecta no Worker
   const c = Object.assign({}, DEFAULTS, file, env);
   c.stateDir = dir;
+  if (!c.fundosDir && fs.existsSync(path.join(dir, 'fundos', 'indice.json'))) c.fundosDir = path.join(dir, 'fundos');
+  if (c.fundosDir) c.fundosDir = path.resolve(String(c.fundosDir));
   c.engineId = engineId(); c.engine = ENGINES[c.engineId];
   if (!c.httpPort) c.httpPort = c.engine.porta; // painel local: só 127.0.0.1 (portas incomuns: 8787 é a do wrangler dev)
   c.concurrency = Math.max(1, Math.min(8, c.concurrency | 0));
