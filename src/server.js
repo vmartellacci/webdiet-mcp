@@ -6,13 +6,31 @@ import { TYPES, validate, summarize } from './schema.js';
 import { buildLink, buildSpecUrlLink, decodeSpec, DEFAULT_APP_URL } from './link.js';
 import { hostSpec, DEFAULT_LINK_MAX } from './hosting.js';
 import { searchPhotos } from './photos.js';
+import { pessoaNaFoto, ehViviomed } from './pessoas.js';
 import { searchArticles, readArticle } from './articles.js';
 import { createPost } from './compose.js';
 import { readLastType, proximoTipo } from './hosting.js';
 import { REELS_INPUT, reelsToStoryboard } from './reels-mcp.js';
 import { styleGuide, captionTemplate, artigoCarrosselPrompt, SCHEMA_DOC, EXAMPLE_GLP1 } from './style.js';
 
-export const VERSION = '1.4.0';
+// Vivio Med: nenhuma foto com pessoa (inclusive URL passada no spec) chega ao motor. Tira a foto e a capa sai tipográfica.
+async function tirarFotoComPessoa(spec, type) {
+  const avisos = [];
+  if (!spec || typeof spec !== 'object') return avisos;
+  const viv = type === 'reels' ? true : ehViviomed(spec, type);
+  if (!viv) return avisos;
+  const alvos = [];
+  if (spec.foto) alvos.push([spec, 'capa']);
+  for (const [i, c] of (spec.cenas || []).entries()) if (c && c.foto) alvos.push([c, 'cena ' + (i + 1)]);
+  for (const [i, c] of (spec.slides || []).entries()) if (c && typeof c.foto === 'string' && /^https:/.test(c.foto)) alvos.push([c, 'slide ' + (i + 1)]);
+  for (const [o, nome] of alvos) {
+    const c = await pessoaNaFoto(o.foto);
+    if (c.rejeita) { delete o.foto; delete o.credito; delete o.creditoNaArte; if (o === spec && (!spec.layout || spec.layout === 'sobre')) spec.layout = 'tipografico'; avisos.push(`Vivio Med: foto da ${nome} retirada (${c.motivo}); sai tipográfica.`); }
+  }
+  return avisos;
+}
+
+export const VERSION = '1.4.1';
 
 // create_post: "type" e "tema" são OBRIGATÓRIOS — a IA não consegue gerar sem
 // perguntar ao usuário. Sem eles o zod recusa a chamada (nunca assuma formato/tema).
@@ -173,6 +191,7 @@ export function createServer(opts = {}) {
     annotations: { title: 'Buscar fotos de licença livre', ...RO, openWorldHint: true },
   }, async ({ query, n, tall }) => {
     const r = await searchPhotos(query, n || 12, { tall, keys: ctx.photoKeys, cache: ctx.store });
+    // Vivio Med (padrão): tira das opções as fotos com pessoa (título, tags, categorias, descrição, nome do arquivo)
     const lines = r.fotos.map((f) => `${f.n}. [qualidade ${f.qualidade}/100 · ${f.banco}] ${f.titulo || '(sem título)'} — ${f.autor} · ${f.licenca} · ${f.largura}×${f.altura}\n   miniatura: ${f.thumb}\n   url: ${f.url}\n   crédito: ${f.credito}${f.aviso ? '\n   aviso: ' + f.aviso : ''}${f.aviso_resolucao ? '\n   aviso: ' + f.aviso_resolucao : ''}\n   origem: ${f.pagina}`);
     const head = (r.total ? `${r.total} fotos para "${query}" (${r.candidatos} candidatas em ${r.bancos.join(', ')}; melhores primeiro):` : `Nenhuma foto para "${query}". Tente outra consulta em inglês, mais concreta.`) + (r.nota ? '\n' + r.nota : '');
     return { content: [text([head, ...lines, r.erros.length ? 'Falhas parciais: ' + r.erros.join('; ') : ''].filter(Boolean).join('\n'))], structuredContent: r };
@@ -240,12 +259,13 @@ export function createServer(opts = {}) {
       } catch (e) { return { isError: true, content: [text('Não consegui ler o post: ' + e.message)] }; }
       const v = validate(t, sp, { fit: false });
       if (!v.ok) return { isError: true, content: [text('Spec inválido:\n- ' + v.errors.join('\n- '))] };
-      const appLink = link || buildLink(t, v.spec, appUrl);
+      const fotoAviso = await tirarFotoComPessoa(v.spec, t);
+      const appLink = (fotoAviso.length ? '' : link) || buildLink(t, v.spec, appUrl);
       const out = await ctx.motor.render(t, v.spec, { formats: png ? ['jpg', 'png'] : ['jpg'], previewWidth: preview_width, maxPreviews: 10 });
       if (!out.ok) return { content: [text(`Motor de imagens indisponível (${out.message}). Abra o link do app para ver e exportar: ${appLink}`)], structuredContent: { motor: 'offline', link: appLink, motivo: out.code } };
       const lines = out.imagens.map((im) => `${im.n}. ${(im.info && im.info.tipo) || 'lâmina'} ${im.width}×${im.height} — JPEG: ${im.jpg}${im.png ? ' · PNG: ' + im.png : ''}${im.info && im.info.overflow ? ' · TEXTO VAZANDO' : ''}${im.info && im.info.aviso ? ' · aviso: ' + im.info.aviso : ''}`);
-      return { content: [text(`${out.imagens.length} arte(s) final(is) — ${summarize(t, v.spec)} (motor ${out.cache ? 'cache' : Math.round((out.tempos.total || 0)) + ' ms'}; links válidos por 7 dias):\n${lines.join('\n')}${out.avisos.length ? '\nAvisos: ' + out.avisos.join('; ') : ''}\nLink do app: ${appLink}\nNada foi publicado.`), ...out.previews.map((p) => ({ type: 'image', data: p.data, mimeType: 'image/jpeg' }))],
-        structuredContent: { type: t, imagens: out.imagens, tempos: out.tempos, app: out.app, avisos: out.avisos, expira_em: out.expira_em, cache: !!out.cache, link: appLink } };
+      return { content: [text(`${out.imagens.length} arte(s) final(is) — ${summarize(t, v.spec)} (motor ${out.cache ? 'cache' : Math.round((out.tempos.total || 0)) + ' ms'}; links válidos por 7 dias):\n${lines.join('\n')}${[...(out.avisos || []), ...fotoAviso].length ? '\nAvisos: ' + [...(out.avisos || []), ...fotoAviso].join('; ') : ''}\nLink do app: ${appLink}\nNada foi publicado.`), ...out.previews.map((p) => ({ type: 'image', data: p.data, mimeType: 'image/jpeg' }))],
+        structuredContent: { type: t, imagens: out.imagens, tempos: out.tempos, app: out.app, avisos: [...(out.avisos || []), ...fotoAviso], expira_em: out.expira_em, cache: !!out.cache, link: appLink } };
     });
     server.registerTool('render_reels', {
       title: 'Reels (vídeo MP4) no motor VivioMed',
@@ -254,6 +274,7 @@ export function createServer(opts = {}) {
       annotations: { title: 'Reels (vídeo)', ...RO, openWorldHint: true },
     }, async ({ cenas, handle, preview_width }) => {
       const spec = { tema: 'viviomed', handle: handle || '@vivio.med', cenas };
+      const fotoAvisoR = await tirarFotoComPessoa(spec, 'reels');
       const roteiro = reelsToStoryboard(spec);
       const vr = validate('carrossel', roteiro, { fit: false });
       const appLink = buildLink('carrossel', vr.ok ? vr.spec : roteiro, appUrl);
@@ -264,9 +285,9 @@ export function createServer(opts = {}) {
       }
       const v = out.imagens[0] || {}, inf = v.info || {};
       const lines = [`Reels pronto — ${inf.duracao_s} s, ${inf.cenas} cenas, ${inf.video || 'MP4'} (motor ${out.cache ? 'cache' : Math.round(out.tempos.total || 0) + ' ms'}; links válidos por 7 dias):`,
-        `Vídeo (MP4): ${v.mp4}`, `Capa do Reels (JPEG): ${v.jpg}`, out.avisos.length ? 'Avisos: ' + out.avisos.join('; ') : 'Sem avisos.', `Roteiro no app (Story): ${appLink}`, 'Nada foi publicado.'];
+        `Vídeo (MP4): ${v.mp4}`, `Capa do Reels (JPEG): ${v.jpg}`, [...(out.avisos || []), ...fotoAvisoR].length ? 'Avisos: ' + [...(out.avisos || []), ...fotoAvisoR].join('; ') : 'Sem avisos.', `Roteiro no app (Story): ${appLink}`, 'Nada foi publicado.'];
       return { content: [text(lines.join('\n')), ...out.previews.map((p) => ({ type: 'image', data: p.data, mimeType: 'image/jpeg' }))],
-        structuredContent: { type: 'reels', video: v.mp4, capa: v.jpg, info: inf, tempos: out.tempos, avisos: out.avisos, expira_em: out.expira_em, cache: !!out.cache, link: appLink } };
+        structuredContent: { type: 'reels', video: v.mp4, capa: v.jpg, info: inf, tempos: out.tempos, avisos: [...(out.avisos || []), ...fotoAvisoR], expira_em: out.expira_em, cache: !!out.cache, link: appLink } };
     });
     server.registerTool('status_motor', {
       title: 'Status do motor de imagens',
@@ -339,6 +360,7 @@ export function createServer(opts = {}) {
       const r = await parsePostLink(link, spec, { store: ctx.store, publicUrl: ctx.publicUrl });
       const t = type || r.type || (r.spec.text ? 'texto' : r.spec.slides ? 'carrossel' : 'cartao');
       const novo = patchSpec(r.spec, alteracoes);
+      const fotoAvisoE = await tirarFotoComPessoa(novo, type || r.type);
       const v = validate(t, novo);
       if (!v.ok) return { isError: true, content: [text('Edição inválida:\n- ' + v.errors.join('\n- '))], structuredContent: { errors: v.errors, spec: novo } };
       let url = buildLink(t, v.spec, appUrl), via = 'spec';
@@ -347,7 +369,7 @@ export function createServer(opts = {}) {
         if (h && h.url) { url = buildSpecUrlLink(t, h.url, appUrl); via = 'specUrl/' + h.via; }
       }
       return { content: [text(`Post editado (${t}): ${summarize(t, v.spec)}\nLink novo: ${url}\nNada foi publicado.`)],
-        structuredContent: { type: t, link: url, link_via: via, summary: summarize(t, v.spec), warnings: v.warnings, spec: v.spec } };
+        structuredContent: { type: t, link: url, link_via: via, summary: summarize(t, v.spec), warnings: [...(v.warnings || []), ...fotoAvisoE], spec: v.spec } };
     } catch (e) { return { isError: true, content: [text('Não consegui editar: ' + e.message)] }; }
   });
 

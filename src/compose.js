@@ -3,6 +3,7 @@
 import { validate, summarize, TYPE_TITLES, FIT } from './schema.js';
 import { buildLink, buildSpecUrlLink } from './link.js';
 import { searchPhotos, scoreAudience, packRejeita, QUALITY_BAR } from './photos.js';
+import { pessoaNaFoto, ehViviomed } from './pessoas.js';
 import { readArticle, numbersIn } from './articles.js';
 import { captionTemplate } from './style.js';
 import { hostSpec, recordLastType, DEFAULT_LINK_MAX } from './hosting.js';
@@ -53,7 +54,7 @@ const TOPIC_PHOTOS = [
   [/sleep|circadian|insomn|bedtime/i, 'alarm clock bedside|alarm clock close up', 'despertador', /alarm clock|clock|bedside|bedroom|nightstand|night stand|\bbed\b/i],
   [/glucose|\bdiabet|glyc|hba1c|\bcgm\b/i, 'glucose meter|glucometer test strip', 'glicosímetro', /glucose|glucometer|blood sugar|diabetes test/i],
   [/blood pressure|hypertens|cardio|heart/i, 'blood pressure monitor|stethoscope', 'aparelho de pressão', /blood pressure|sphygmomanometer|stethoscope/i],
-  [/thyroid|endocrin|hormon|testosterone|menopaus/i, 'doctor patient consultation clinic|doctor office', 'consultório', /doctor|physician|clinic|consultation|medical office/i],
+  // (removido 08/12: 'doctor patient consultation' trazia médicos e pacientes; o pack proíbe pessoas em fotos)
       [/ultra-?processed|fast food|sugar|beverage|soda|diet\b|nutrition|food intake|eating|meal|fasting|mediterranean/i, 'healthy meal plate close up|olive oil close up', 'alimento (tema de dieta)'],
   [/coffee|caffeine/i, 'coffee cup close up', 'café'],
 ];
@@ -233,6 +234,11 @@ export async function createPost(input, ctx = {}) {
   // foto automática
   let chosen = null, alternatives = [];
   if (input.photo) spec.foto = input.photo;
+  // Vivio Med: foto que o usuário/spec passou também passa pela regra "sem pessoas" (título, categorias, descrição, nome do arquivo)
+  if (spec.foto && ehViviomed(spec, type)) {
+    const chk = await pessoaNaFoto(spec.foto);
+    if (chk.rejeita) { notes.push(`Foto informada recusada pelo pack Vivio Med (${chk.motivo}). A capa sai tipográfica, sem foto.`); delete spec.foto; delete spec.credito; delete spec.creditoNaArte; if (!spec.layout || spec.layout === 'sobre') spec.layout = 'tipografico'; input = Object.assign({}, input, { auto_photo: false }); }
+  }
   if (!spec.foto && input.auto_photo !== false && !(type !== 'texto' && spec.layout === 'tipografico')) {
     const topic = photoTopic(art, spec);
     const audience = art && !topic.objeto ? populationTerms(art) : [];
@@ -246,8 +252,15 @@ export async function createPost(input, ctx = {}) {
       // tirzepatida) — o post sai tipográfico. photo_query do usuário continua valendo, mas passa pelas regras do pack.
       const tries = (input.photo_query ? [q0] : (photoFallbacks(art, spec).length ? photoFallbacks(art, spec) : [q0])).filter((x, i, a) => x && a.indexOf(x) === i).slice(0, 3);
       let q = q0, r = { fotos: [] };
-      for (q of tries) { r = await searchPhotos(q, 20, { tall, keys: ctx.photoKeys, cache: ctx.store }); chosen = pickPhoto(r.fotos, tall, audience, topic); if (chosen) break; }
-      alternatives = r.fotos.filter((f) => f !== chosen).slice(0, 6).map((f) => ({ url: f.url, thumb: f.thumb, credito: f.credito, licenca: f.licenca, banco: f.banco, qualidade: f.qualidade }));
+      const viv = ehViviomed(spec, type); const barradas = []; let cands = [];
+      for (q of tries) {
+        r = await searchPhotos(q, 20, { tall, keys: ctx.photoKeys, cache: ctx.store });
+        cands = r.fotos;
+        if (viv) { cands = []; for (const f of r.fotos) { const c = await pessoaNaFoto(f); if (c.rejeita) barradas.push(`${f.titulo || f.url}: ${c.motivo}`); else cands.push(f); } }
+        chosen = pickPhoto(cands, tall, audience, topic); if (chosen) break;
+      }
+      if (viv && barradas.length) notes.push(`Vivio Med: ${barradas.length} foto(s) barrada(s) por mostrar/poder mostrar pessoa (pack: só close-up do objeto).`);
+      alternatives = (viv ? cands : r.fotos).filter((f) => f !== chosen).slice(0, 6).map((f) => ({ url: f.url, thumb: f.thumb, credito: f.credito, licenca: f.licenca, banco: f.banco, qualidade: f.qualidade }));
       if (chosen) { applyPhotoChoice(spec, chosen);
         // regra do Unsplash: registrar o uso da foto escolhida (best-effort)
         if (chosen.download_location && ctx.photoKeys && ctx.photoKeys.unsplash) fetch(chosen.download_location, { headers: { Authorization: 'Client-ID ' + ctx.photoKeys.unsplash } }).catch(() => {}); notes.push(`Foto escolhida pelo MCP para "${q}": ${chosen.banco || chosen.fonte}, qualidade ${chosen.qualidade}/100 — ${chosen.credito} (${chosen.pagina}).${chosen.exige_credito ? ' O crédito vai também na capa.' : ''} Para trocar, chame de novo com "photo" = url de uma das alternativas ou com outra "photo_query" em inglês.`); }

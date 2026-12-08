@@ -97,6 +97,7 @@ async function openverse(q, { tall, n }) {
       fonte: 'openverse/' + src, banco: fonte, titulo: stripHtml(x.title), autor: stripHtml(x.creator) || 'autor não informado', licenca, licenca_url: x.license_url || '',
       pagina: x.foreign_landing_url || '', url: clean(x.url), thumb: x.thumbnail || x.url, largura: x.width || 0, altura: x.height || 0,
       exige_credito: !(lic === 'cc0' || lic === 'pdm'), credito: credit(stripHtml(x.creator), fonte, licenca), atribuicao: x.attribution || '',
+      tags: (x.tags || []).map((t) => (t && t.name) || t).filter(Boolean).slice(0, 40),
       aviso: lic.endsWith('sa') ? 'CC BY-SA: a arte adaptada deve seguir a mesma licença' : '',
     };
   });
@@ -132,6 +133,8 @@ async function commons1(q, { n }) {
       url: clean(ii.thumburl || ii.url), thumb: clean(ii.thumburl || ii.url).replace(/\/\d+px-/, '/500px-'), largura: ii.thumbwidth || ii.width || 0, altura: ii.thumbheight || ii.height || 0,
       exige_credito: !pd, credito: credit(autor, 'Wikimedia Commons', lic), atribuicao: `"${titulo}" por ${autor}, ${lic}, via Wikimedia Commons (${ii.descriptionurl || ''})`,
       aviso: /\bsa\b/.test(l) ? 'CC BY-SA: a arte adaptada deve seguir a mesma licença' : '',
+      // categorias e descrição do Commons: dizem se há gente na foto mesmo quando o título não diz
+      categorias: String((em.Categories || {}).value || '').split('|').filter(Boolean), descricao: stripHtml((em.ImageDescription || {}).value).slice(0, 400),
     });
   }
   return out;
