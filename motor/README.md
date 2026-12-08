@@ -96,6 +96,7 @@ node test\ponta-a-ponta.mjs        # no Worker de verdade: recusas sem autoriza�
 node test\ponta-a-ponta.mjs --esperado desligado   # com o motor parado: plano B (link + aviso)
 node test\reels.mjs                # Reels: H.264 High, 1080×1920, 30 fps, yuv420p, duração, faststart, quadros-chave iguais ao golden
 node test\reels.mjs --repetir      # + o mesmo pedido gera o MESMO MP4, byte a byte
+node test\fundos.mjs              # fundos de textura: posts e Reels com/sem fundo, regressão byte a byte, Lima < 10%, determinismo (precisa da biblioteca)
 node test\sem-marca.mjs            # nada da marca privada dentro do repositório
 ```
 O golden e a carga usam um motor próprio, dentro do teste, então não atrapalham o serviço. Para testar o próprio serviço, acrescente `--servico`. Os relatórios e as artes ficam em `C:\Users\marte\motor-viviomed\testes\`.
@@ -112,7 +113,8 @@ O golden e a carga usam um motor próprio, dentro do teste, então não atrapalh
 | `…\motor-viviomed\marca` | pacote PRIVADO da marca (tokens, Geist, SVGs, movimento + `manifest.json` com SHA-256). Só no VivioMed. Nunca no git. |
 | `…\motor-viviomed\ffmpeg` | `ffmpeg.exe` e `ffprobe.exe` 9.1 (baixados e conferidos pelo instalador) |
 | `…\motor-viviomed\cache\fotos` | fotos dos Reels já baixadas |
-| `…\motor-viviomed\motor.config.json` | opcional: `concurrency`, `queueMax`, `jobTimeoutMs`, `httpPort`, `appPin`, … (valores em `src/config.js`) |
+| `…\viviomed-comfy\saida\biblioteca` (ou a pasta de `fundosDir`) | biblioteca PRÉ-GERADA de fundos de textura (JPEG + `indice.json`), feita no ComfyUI local por `scripts\biblioteca.py`. Só leitura para o motor; fora do git. Veja "Fundos de textura" em `ARQUITETURA.md`. |
+| `…\motor-viviomed\motor.config.json` | opcional: `concurrency`, `queueMax`, `jobTimeoutMs`, `httpPort`, `appPin`, … (valores em `src/config.js`), `fundosDir` (pasta da biblioteca de fundos; sem ele, `…\motor-viviomed\fundos` se existir) |
 
 ## Quando algo dá errado
 

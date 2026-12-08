@@ -123,6 +123,102 @@ ok((await call({ path: '/render', method: 'POST', headers: { 'Content-Type': 'ap
   ok(maior((s) => alt(s) <= 1000.5, 9) <= 2.5, 'sem estourar mesmo com smax alto');
   for (const lim of [450, 520, 777, 999.9]) { const s = maior((x) => alt(x) <= lim, 5); ok(s >= 1 && alt(s) <= lim + 1e-9, 'sempre dentro do espaço: lim ' + lim); }
 }
+
+// fundos de textura (opt-in): seletor, véu de leitura, biblioteca, Reels, segurança de caminho, Lima
+{
+  const F = await import('../src/fundos.js'); const { validateJob: vj } = await import('../src/schema.js');
+  // seletor
+  const P = F.parseSeletor;
+  ok(P(undefined).ok && P(undefined).sel === null && P(false).sel === null && P('').sel === null && P('nenhum').sel === null, 'sem fundo / false / vazio / "nenhum" = sem seletor');
+  ok(P('auto').sel.modo === 'auto' && P(true).sel.modo === 'auto' && P({}).sel.modo === 'auto', '"auto" (texto, true ou objeto vazio)');
+  ok(P('Grafite-Abstrato').sel.preset === 'grafite-abstrato' && P('material/madeira').sel.sub === 'madeira', 'preset e preset/variante (minúsculas)');
+  ok(P('fundo.jpg').sel.modo === 'arquivo' && P({ arquivo: 'a_b-1.PNG' }).sel.modo === 'arquivo', 'arquivo da biblioteca por nome');
+  ok(!P('../../etc/passwd').ok && !P('a/b/c').ok && !P({ arquivo: '../x.jpg' }).ok && !P({ arquivo: 'C:\\x.jpg' }).ok && !P({ arquivo: 'pasta/x.jpg' }).ok, 'caminho/pasta/.. recusados no seletor');
+  ok(!P({ preset: 'x', lixo: 1 }).ok && !P({ indice: -1, preset: 'x' }).ok && !P(12).ok && !P([]).ok && !P('x'.repeat(200)).ok, 'campo desconhecido, índice ruim, número, lista e texto enorme recusados');
+  // véu de leitura (cores sintéticas, nada da marca)
+  const cores = { dark: { bg: '#0d0f12', ink: '#f0f0f0', muted: '#9a9a9a' }, light: { bg: '#f2f2f2', ink: '#101010', muted: '#606060' } };
+  const item = (o) => ({ id: 'x-post-1', preset: 'x', variante: null, formato: 'post', seed: 1, acento: null, tema: 'escuro', arquivo: 'x.jpg', lum_bloco_min: 0.01, lum_bloco_max: 0.02, lima_pct: 0, lima_ok: true, ...o });
+  { const v = F.calcularVeu({ tema: 'escuro', item: item({}), cores }); ok(v.ok && v.veu === 0 && v.contraste.muted >= 4.5 && v.contraste.ink >= 7, 'fundo escuro e calmo: sem véu, contraste ≥ 4,5 / 7'); }
+  { const v = F.calcularVeu({ tema: 'escuro', item: item({ lum_bloco_max: 0.12 }), cores }); ok(v.ok && v.veu > 0 && v.contraste.muted >= 4.5, 'bloco claro demais → véu mínimo que devolve o contraste: ' + v.veu); }
+  { const a = F.calcularVeu({ tema: 'escuro', item: item({ lum_bloco_max: 0.12 }), cores }), b = F.calcularVeu({ tema: 'escuro', item: item({ lum_bloco_max: 0.12 }), cores, minimo: a.veu - 0.01 }); ok(b.veu === a.veu, 'o véu é mesmo o MENOR que passa (um centésimo a menos reprova)'); }
+  { const v = F.calcularVeu({ tema: 'escuro', item: item({ lum_bloco_max: 0.9 }), cores }); ok(!v.ok && v.veu === F.VEU.max, 'fundo claríssimo no tema escuro: nem o véu máximo resolve → recusado'); }
+  { const v = F.calcularVeu({ tema: 'claro', item: item({ tema: 'claro', lum_bloco_min: 0.8 }), cores }); ok(v.ok && v.veu === 0 && v.contraste.muted >= 4.5, 'papel claro: sem véu'); }
+  { const v = F.calcularVeu({ tema: 'claro', item: item({ tema: 'claro', lum_bloco_min: 0.05 }), cores }); ok(v.ok ? v.veu > 0 : v.veu === F.VEU.max, 'papel com mancha escura pede véu'); }
+  { const v = F.calcularVeu({ tema: 'escuro', item: item({ tema: 'neutro' }), cores }); ok(v.veu >= F.VEU.neutroMin, 'material (neutro) sempre leva véu mínimo de ' + F.VEU.neutroMin); }
+  ok(Math.abs(F.contraste(F.lumHex('#000000'), F.lumHex('#ffffff')) - 21) < 1e-6, 'contraste preto/branco = 21:1');
+  ok(F.coresDeTokens({ color: { tokens: [{ name: 'bg', value: { dark: '#000001', light: '#fffffe' } }] } }) === null, 'tokens incompletos → sem cores (fundos desligados)');
+  ok(F.coresDeTokens({ color: { tokens: ['bg', 'ink', 'ink-muted'].map((name) => ({ name, value: { dark: '#101010', light: '#eeeeee' } })) } }).dark.muted === '#101010', 'cores lidas do tokens.json');
+  // biblioteca sintética
+  const lib = path.join(tmp, 'fundos-lib'); fs.mkdirSync(lib, { recursive: true });
+  const mk = (id, preset, variante, formato, seed, tema, extra) => { const arq = id + '.jpg'; fs.writeFileSync(path.join(lib, arq), Buffer.from('jpg-' + id)); return { id, preset, variante, formato, seed, acento: null, tema, arquivo: arq, largura: 1080, altura: formato === 'post' ? 1350 : 1920, lum_p02: 0.01, lum_p50: 0.02, lum_p98: 0.03, lum_bloco_min: tema === 'claro' ? 0.8 : 0.01, lum_bloco_max: tema === 'claro' ? 0.9 : 0.02, lima_pct: 0, lima_ok: true, ...extra }; };
+  const itens = [];
+  for (const f of ['post', 'story']) { for (const s of [11, 12, 13]) itens.push(mk(`grafite-abstrato-${f}-${s}`, 'grafite-abstrato', null, f, s, 'escuro')); for (const s of [21, 22]) itens.push(mk(`papel-claro-${f}-${s}`, 'papel-claro', null, f, s, 'claro')); itens.push(mk(`material-madeira-${f}-31`, 'material', 'madeira', f, 31, 'neutro', { lum_bloco_max: 0.1, lum_bloco_min: 0.05 })); itens.push(mk(`geometrico-lima-${f}-41-arco`, 'geometrico-lima', null, f, 41, 'escuro', { acento: 'arco', lima_pct: 0.2 })); }
+  itens.push(mk('lima-demais-post-1', 'lima-demais', null, 'post', 1, 'escuro', { lima_pct: 12 }));
+  itens.push({ ...mk('fuga-post-1', 'fuga', null, 'post', 1, 'escuro'), arquivo: '../fora.jpg' });
+  itens.push({ ...mk('sumido-post-1', 'sumido', null, 'post', 1, 'escuro'), arquivo: 'nao-existe.jpg' });
+  itens.push(mk('claro-demais-post-1', 'claro-demais', null, 'post', 1, 'escuro', { lum_bloco_max: 0.95 }));
+  fs.writeFileSync(path.join(lib, 'indice.json'), JSON.stringify({ versao: 1, itens }));
+  fs.writeFileSync(path.join(tmp, 'fora.jpg'), 'segredo');
+  const fz = new F.Fundos({ fundosDir: lib }, { cores });
+  ok(fz.disponivel() && fz.itens().length === 2 * (3 + 2 + 1 + 1) + 1, 'biblioteca carregada; Lima ≥ 10%, arquivo com pasta e arquivo ausente ficam de fora: ' + fz.itens().length);
+  ok(!fz.itens().some((i) => ['lima-demais-post-1', 'fuga-post-1', 'sumido-post-1'].includes(i.id)), 'itens perigosos não entram');
+  ok(fz.info().ativo && fz.info().por_formato.post === fz.info().por_formato.story + 1 && fz.info().recusados === 3, 'info() resume a biblioteca');
+  ok(!new F.Fundos({ fundosDir: null }, { cores }).disponivel() && !new F.Fundos({ fundosDir: path.join(tmp, 'nada') }, { cores }).disponivel(), 'sem pasta / sem indice → desligado (nada quebra)');
+  ok(!new F.Fundos({ fundosDir: lib }, { cores: null }).disponivel(), 'sem as cores da marca → desligado');
+  // resolução
+  const R = (sel, o) => fz.resolver(P(sel).sel, { formato: 'post', chave: 'Meu título', ...o });
+  { const r = R('auto'); ok(r.itens.length === 2 && r.itens.some((i) => i.tema === 'escuro' && /^grafite-abstrato-post/.test(i.id)) && r.itens.some((i) => i.tema === 'claro' && /^papel-claro-post/.test(i.id)), '"auto" em post: grafite para o tema escuro, papel para o claro'); }
+  { const r = R('auto', { temas: ['escuro'] }); ok(r.itens.length === 1 && r.itens[0].tema === 'escuro', '"auto" no Reels: só o escuro'); }
+  ok(JSON.stringify(R('auto')) === JSON.stringify(R('auto')), 'escolha estável: mesmo texto → mesmo fundo');
+  { const ids = new Set(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((c) => R('grafite-abstrato', { chave: c }).itens[0].id)); ok(ids.size >= 2, 'textos diferentes variam o fundo (' + ids.size + ' de 3)'); }
+  { const a = R('grafite-abstrato', { passo: 0 }).itens[0].id, b = R('grafite-abstrato', { passo: 1 }).itens[0].id; ok(a !== b, 'cenas seguidas (passo) trocam de fundo'); }
+  ok(R({ preset: 'grafite-abstrato', indice: 1 }).itens[0].id === 'grafite-abstrato-post-12', 'indice escolhe um específico (ordem por seed)');
+  ok(R('material/madeira').itens.length >= 1 && R('material/madeira').itens.every((i) => i.veu >= 0.3), 'material/madeira (neutro): só entra no tema em que dá leitura, sempre com véu ≥ 0,3');
+  ok(R('geometrico-lima/arco').itens[0].id === 'geometrico-lima-post-41-arco', 'preset/acento');
+  ok(R('papel-claro').itens.length === 1 && R('papel-claro').itens[0].tema === 'claro' && R('papel-claro', { temas: ['escuro'] }).avisos.some((a) => /tema claro|ficou lisa/.test(a)), 'fundo claro numa peça escura: liso, com aviso');
+  ok(R({ arquivo: 'grafite-abstrato-story-12.jpg' }).itens[0].id === 'grafite-abstrato-post-12', 'arquivo de outro formato → o irmão do formato certo');
+  ok(R('grafite-abstrato-story-13').itens[0].id === 'grafite-abstrato-post-13', 'id (como texto) → o irmão do formato certo');
+  ok(R({ id: 'grafite-abstrato-post-13' }, { formato: 'story' }).itens[0].id === 'grafite-abstrato-story-13', 'id exato no formato story');
+  ok(R('nao-existe').itens.length === 0 && /não existe na biblioteca/.test(R('nao-existe').avisos[0]), 'seletor sem resultado: aviso, peça sai lisa');
+  ok(R('arquivo-fora.jpg').itens.length === 0, 'arquivo fora do indice.json nunca é usado');
+  ok(R('claro-demais').itens.length === 0 && /recusado/.test(R('claro-demais').avisos[0]), 'fundo que não dá leitura nem com véu máximo é recusado');
+  ok(R('lima-demais').itens.length === 0 && R('fuga').itens.length === 0, 'itens fora do índice válido não resolvem');
+  // posts
+  { const spec = { tema: 'viviomed', formato: 'story', capa: { headline: 'Teste' }, fundo: 'auto' }; const r = fz.paraPost('cartao', spec);
+    ok(spec.fundo === 'auto', 'paraPost não altera o spec original'); ok(r.spec.fundo.itens.length === 2 && r.spec.fundo.itens.every((i) => /-story-/.test(i.id) && i.veu >= 0), 'formato story usa fundos 1080×1920'); }
+  ok(fz.paraPost('texto', { text: 'x', fundo: 'auto' }).avisos[0].includes('tipo "texto"'), 'tipo texto: aviso, sem fundo');
+  ok(fz.paraPost('cartao', { tema: 'viviomed', capa: { headline: 'x' } }).spec.fundo === undefined && fz.paraPost('cartao', { capa: {}, fundo: false }).spec.fundo === undefined, 'sem fundo/false: nada muda');
+  // Reels
+  { const rl = { tema: 'viviomed', fundo: 'grafite-abstrato', cenas: [{ tipo: 'capa', headline: 'Gancho', foto: 'https://x.org/a.jpg', credito: 'c' }, { tipo: 'numero', numero: '9' }, { tipo: 'texto', headline: 'A' }, { tipo: 'texto', headline: 'B', fundo: false }, { tipo: 'barras', titulo: 't', fundo: 'material/madeira', barras: [] }, { tipo: 'fim' }] };
+    const r = fz.paraReels(rl);
+    ok(r.spec.fundo === undefined && r.arquivos[0] && !r.arquivos[1] && r.arquivos[2] && !r.arquivos[3] && r.arquivos[4] && !r.arquivos[5], 'padrão em capa e texto; "numero" e "fim" lisos; fundo:false liso; cena pode trocar (barras)');
+    ok(r.arquivos.filter(Boolean).every((a) => /-story-/.test(a.id)) && r.spec.cenas[0].fundo.veu >= 0 && r.spec.cenas[0].foto, 'Reels usa fundos 1080×1920; a foto da capa continua');
+    ok(r.arquivos[0].id !== r.arquivos[2].id, 'capa e texto não repetem o mesmo fundo'); ok(rl.cenas[0].fundo === undefined && rl.fundo === 'grafite-abstrato', 'spec original intacto'); }
+  // leitura de arquivo: só id do índice
+  ok(fz.ler('grafite-abstrato-post-11').body.toString() === 'jpg-grafite-abstrato-post-11' && fz.ler('grafite-abstrato-post-11').contentType === 'image/jpeg', 'ler(id) devolve o JPEG do índice');
+  ok(fz.ler('fuga-post-1') === null && fz.ler('../fora') === null && fz.ler('..\\fora.jpg') === null && fz.ler('sumido-post-1') === null && fz.ler(undefined) === null, 'ler(): caminho, "..", item recusado ou inexistente → nada');
+  // validação do pedido
+  ok(vj({ type: 'cartao', spec: { fundo: 'auto' } }).ok && vj({ type: 'carrossel', spec: { fundo: { preset: 'material', variante: 'pedra' } } }).ok, 'pedido de post com fundo válido');
+  ok(!vj({ type: 'cartao', spec: { fundo: '../x' } }).ok && !vj({ type: 'cartao', spec: { fundo: { arquivo: 'C:/x.jpg' } } }).ok && !vj({ type: 'cartao', spec: { fundo: { x: 1 } } }).ok, 'pedido de post com fundo ruim é recusado');
+  const rv = (extra, c0) => vj({ type: 'reels', spec: { tema: 'viviomed', ...extra, cenas: [{ tipo: 'capa', headline: 'x', ...c0 }, { tipo: 'texto', headline: 'y', fundo: false }] } });
+  ok(rv({ fundo: 'grafite-abstrato' }).ok && rv({ fundo: 'grafite-abstrato' }).job.spec.fundo === 'grafite-abstrato' && rv({}, { fundo: 'auto' }).ok && rv({ fundo: 'auto' }).job.spec.cenas[1].fundo === false, 'Reels: fundo padrão e por cena (false vale)');
+  ok(!rv({ fundo: '../../x' }).ok && !rv({}, { fundo: { arquivo: '/etc/passwd' } }).ok, 'Reels: fundo ruim recusado');
+  ok(rv({}).job.spec.fundo === undefined, 'Reels sem fundo continua igual');
+}
+// Lima: conferência da arte pronta (função pura, roda na página e em Node)
+{
+  await import('../pagina/lima.js'); const { pct, LIMITE } = globalThis.MotorLima; ok(LIMITE === 10, 'limite do Lima = 10%');
+  const px = (n, rgb) => { const a = new Uint8ClampedArray(n * 4); for (let i = 0; i < n; i++) { a[i * 4] = rgb[0]; a[i * 4 + 1] = rgb[1]; a[i * 4 + 2] = rgb[2]; a[i * 4 + 3] = 255; } return a; };
+  const mix = (a, b) => { const o = new Uint8ClampedArray(a.length + b.length); o.set(a); o.set(b, a.length); return o; };
+  ok(pct(px(1000, [18, 20, 24])) === 0 && pct(px(1000, [244, 243, 239])) === 0, 'grafite e papel: 0% de Lima');
+  ok(Math.abs(pct(mix(px(100, [198, 244, 50]), px(900, [18, 20, 24]))) - 10) < 0.01, '10% de pixels verde-limão → 10%');
+  ok(pct(px(1000, [74, 222, 128])) === 0 && pct(px(1000, [255, 122, 107])) === 0 && pct(px(1000, [122, 167, 255])) === 0, 'verde de sucesso, coral e azul não contam como Lima');
+  ok(pct(px(1000, [94, 138, 0])) > 99, 'Lima escurecido do tema claro também conta');
+  ok(pct(mix(px(100, [198, 244, 50]), px(900, [18, 20, 24])), 3) > 9 && pct(new Uint8ClampedArray(0)) === 0, 'amostragem (passo 3) e vazio');
+}
+// config: fundosDir
+{ const cf = await import('../src/config.js'); process.env.MOTOR_FUNDOS_DIR = path.join(tmp, 'lib-env'); const c1 = cf.loadConfig(); ok(c1.fundosDir === path.resolve(path.join(tmp, 'lib-env')), 'MOTOR_FUNDOS_DIR define a biblioteca'); delete process.env.MOTOR_FUNDOS_DIR;
+  fs.mkdirSync(path.join(tmp, 'fundos'), { recursive: true }); fs.writeFileSync(path.join(tmp, 'fundos', 'indice.json'), '{}'); ok(cf.loadConfig().fundosDir === path.join(tmp, 'fundos'), '<pasta do motor>\\fundos é achada sozinha quando existe indice.json'); fs.rmSync(path.join(tmp, 'fundos'), { recursive: true, force: true }); ok(cf.loadConfig().fundosDir === null, 'sem config e sem pasta: desligado'); }
 srv.close();
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`motor unit tests OK (${n} checks)`);
