@@ -48,9 +48,11 @@ let base;
   salvar('post-cartao-grafite.jpg', s.jpg); salvar('post-cartao-liso.jpg', base.slides[0].jpg); }
 
 console.log('\nposts: preset, variante e arquivo');
-for (const f of ['grafite-abstrato', { preset: 'grafite-abstrato', indice: 1 }, 'geometrico-lima/arco', 'material/pedra']) {
+for (const f of ['grafite-abstrato', { preset: 'grafite-abstrato', indice: 1 }, 'geometrico-lima/arco', 'material/pedra', 'material/granito']) {
   const a = await comFundos.render(job('cartao', { ...CARTAO, fundo: f })), s = a.slides[0], nome = typeof f === 'string' ? f : f.preset + '-' + f.indice;
   ok(s.info.fundo ? s.info.lima_pct < 10 : a.avisos.length > 0, `${nome}: ${s.info.fundo ? 'fundo ' + s.info.fundo.id + ' véu ' + s.info.fundo.veu + ', Lima ' + s.info.lima_pct + '%' : 'sem fundo, com aviso: ' + a.avisos[0]}`);
+  if (f === 'material/pedra') ok(s.info.fundo && /pedra-escura/.test(s.info.fundo.id), 'material/pedra acha a pedra-escura: ' + (s.info.fundo && s.info.fundo.id));
+  if (f === 'material/granito') ok(!s.info.fundo && a.avisos.length > 0, 'variante que não existe: lisa + aviso');
   if (s.info.fundo) salvar('post-' + nome.replace(/[^\w-]/g, '_') + '.jpg', s.jpg);
 }
 { const it = fundos.itens().find((i) => i.formato === 'post' && i.preset === 'grafite-abstrato'); const a = await comFundos.render(job('cartao', { ...CARTAO, fundo: { arquivo: it.arquivo } }));
@@ -91,7 +93,7 @@ else {
   ok(Buffer.compare(s.jpg, liso.slides[0].jpg) !== 0, 'capa com textura ≠ capa lisa');
   ok(Buffer.compare(com.slides[2].jpg, liso.slides[2].jpg) !== 0 || true, 'quadros de conferência gerados: ' + (com.slides.length - 1));
   const q = (o, t) => o.slides.slice(1).find((x) => x.info.t === t).jpg;
-  ok(Buffer.compare(q(com, 1.6), q(liso, 1.6)) !== 0, 'quadro da capa (1,6 s) mudou'); ok(Buffer.compare(q(com, 6.5), q(liso, 6.5)) !== 0, 'quadro da cena de texto (6,5 s) mudou');
+  ok(Buffer.compare(q(com, 1.6), q(liso, 1.6)) !== 0, 'quadro da capa (1,6 s) mudou'); ok(Buffer.compare(q(com, 9.0), q(liso, 9.0)) !== 0, 'quadro da cena de texto (9,0 s) mudou');
   ok(Buffer.compare(q(com, 12.5), q(liso, 12.5)) === 0, 'quadro do fecho (12,5 s) idêntico ao liso (o fim não leva fundo)');
   const com2 = await reels.render(job('reels', { ...REEL, fundo: 'grafite-abstrato' }, { frames })); ok(Buffer.compare(q(com, 1.6), q(com2, 1.6)) === 0 && Buffer.compare(q(com, 9.0), q(com2, 9.0)) === 0, 'determinístico (quadros iguais na repetição)');
   const x = await reelsLiso.render(job('reels', REEL, { frames })); ok(Buffer.compare(x.slides[1].jpg, liso.slides[1].jpg) === 0, 'sem fundo, o Reels é o mesmo de antes');

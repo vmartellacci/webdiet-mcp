@@ -157,7 +157,7 @@ export class Fundos {
     if (sel.modo === 'auto') { const p = AUTO[tema]; return p ? doFormato.filter((i) => i.preset === p) : []; }
     if (sel.modo === 'arquivo') { const base = todos.find((i) => i.arquivo.toLowerCase() === sel.arquivo.toLowerCase()); const x = base && this._irmao(base, formato); return x ? [x] : []; }
     if (sel.modo === 'id') { const base = this._porId(sel.id); const x = base && this._irmao(base, formato); return x ? [x] : []; }
-    let c = doFormato.filter((i) => i.preset === sel.preset && (!sel.sub || i.variante === sel.sub || i.acento === sel.sub));
+    let c = doFormato.filter((i) => i.preset === sel.preset && (!sel.sub || i.variante === sel.sub || (i.variante && i.variante.startsWith(sel.sub + '-')) || i.acento === sel.sub)); // "material/madeira" acha "madeira-escura"
     if (!c.length && !sel.sub) { const base = this._porId(sel.preset); const x = base && this._irmao(base, formato); if (x) c = [x]; } // "preset" que na verdade é um id
     return c;
   }
