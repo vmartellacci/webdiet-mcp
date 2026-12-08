@@ -192,6 +192,7 @@ export function createServer(opts = {}) {
   }, async ({ query, n, tall }) => {
     const r = await searchPhotos(query, n || 12, { tall, keys: ctx.photoKeys, cache: ctx.store });
     // Vivio Med (padrão): tira das opções as fotos com pessoa (título, tags, categorias, descrição, nome do arquivo)
+    { const ok = []; let barradas = 0; for (const f of r.fotos) { const c = await pessoaNaFoto(f); if (c.rejeita) barradas++; else ok.push(f); } if (barradas) { r.fotos = ok.map((f, i) => Object.assign({}, f, { n: i + 1 })); r.total = r.fotos.length; r.nota = [r.nota, `Vivio Med: ${barradas} foto(s) com pessoa foram retiradas (o pack só aceita close-up do objeto; sem foto boa, a capa sai tipográfica).`].filter(Boolean).join(' '); } }
     const lines = r.fotos.map((f) => `${f.n}. [qualidade ${f.qualidade}/100 · ${f.banco}] ${f.titulo || '(sem título)'} — ${f.autor} · ${f.licenca} · ${f.largura}×${f.altura}\n   miniatura: ${f.thumb}\n   url: ${f.url}\n   crédito: ${f.credito}${f.aviso ? '\n   aviso: ' + f.aviso : ''}${f.aviso_resolucao ? '\n   aviso: ' + f.aviso_resolucao : ''}\n   origem: ${f.pagina}`);
     const head = (r.total ? `${r.total} fotos para "${query}" (${r.candidatos} candidatas em ${r.bancos.join(', ')}; melhores primeiro):` : `Nenhuma foto para "${query}". Tente outra consulta em inglês, mais concreta.`) + (r.nota ? '\n' + r.nota : '');
     return { content: [text([head, ...lines, r.erros.length ? 'Falhas parciais: ' + r.erros.join('; ') : ''].filter(Boolean).join('\n'))], structuredContent: r };
