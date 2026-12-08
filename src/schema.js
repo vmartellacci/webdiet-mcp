@@ -35,10 +35,20 @@ const SlideLista = z.object({ tipo: z.literal('lista'), tag: str(60).optional(),
 const SlideFonte = z.object({ tipo: z.literal('fonte'), tag: str(60).optional(), titulo: str(160).optional(), citacao: z.string().min(10, 'citacao: cite a referência completa').max(600), limites: z.array(str(160)).max(6).optional(), cta: str(80).optional(), rodape }).strict();
 export const Slide = z.discriminatedUnion('tipo', [SlideTexto, SlideDado, SlideLista, SlideFonte]);
 
+// Fundo de textura (opt-in; só o motor de imagens do PC desenha). IA só para fundo/textura abstrata, nunca pessoas/rostos/corpos.
+// "auto" = o que combina com o tema; "grafite-abstrato" / "material/madeira" = preset (e variante); id ou arquivo da biblioteca; false = liso.
+export const Fundo = z.union([
+  z.boolean(),
+  z.string().max(90).regex(/^[A-Za-z0-9._/-]+$/, 'fundo: use "auto", um preset ("grafite-abstrato", "material/madeira") ou um arquivo/id da biblioteca').refine((v) => !v.includes('..'), 'fundo: nome inválido'),
+  z.object({
+    preset: str(60).regex(/^[a-z0-9][a-z0-9._-]*$/i).optional(), variante: str(60).regex(/^[a-z0-9][a-z0-9._-]*$/i).optional(), acento: str(60).regex(/^[a-z0-9][a-z0-9._-]*$/i).optional(),
+    indice: z.number().int().min(0).max(999).optional(), arquivo: str(120).regex(/^[\w.-]+\.(jpe?g|png)$/i, 'arquivo: só o nome do arquivo da biblioteca (.jpg/.png), sem pasta').optional(), id: str(90).regex(/^[a-z0-9][a-z0-9._-]{2,}$/i).optional(),
+  }).strict(),
+]).describe('Fundo de textura gerado no ComfyUI (só abstrato): "auto", um preset (grafite-abstrato | papel-claro | material/madeira | material/pedra | geometrico-lima/arco), um id/arquivo da biblioteca, ou false. Opcional; sem ele a arte sai lisa.');
 const Common = {
   estilo: z.literal('ofit').optional(), tema: z.enum(['webdiet', 'viviomed']).optional(), layout: z.enum(LAYOUTS).optional(), swatch: z.enum(SWATCHES).optional(), miolo: z.enum(['claro', 'escuro']).optional(),
   formato: z.enum(['post', 'story']).optional(), textoModo: z.enum(['auto', 'claro', 'escuro']).optional(), posicao: z.enum(['base', 'topo']).optional(),
-  ajusteY: z.number().min(-15).max(15).optional(), handle: str(40).optional(), credito: str(200).optional(), creditoNaArte: z.boolean().optional(), foto: photo.optional(),
+  ajusteY: z.number().min(-15).max(15).optional(), handle: str(40).optional(), credito: str(200).optional(), creditoNaArte: z.boolean().optional(), foto: photo.optional(), fundo: Fundo.optional(),
 };
 export const CartaoSpec = z.object({ ...Common, capa: Capa, slides: z.array(Slide).max(0, 'post com cartão não tem slides (use carrossel)').optional() }).strict();
 export const CarrosselSpec = z.object({ ...Common, capa: Capa, slides: z.array(Slide).min(1, 'carrossel precisa de pelo menos 1 slide além da capa').max(9) }).strict();

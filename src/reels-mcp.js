@@ -2,6 +2,7 @@
 // O vídeo só sai do motor VivioMed (PC do Victor). Desligado, o MCP devolve um link do app com as
 // cenas como um carrossel em formato Story (1080×1920), para revisar o texto e as fotos no navegador.
 import { z } from 'zod';
+import { Fundo } from './schema.js';
 
 const foto = z.string().url().optional().describe('URL https pública da foto da cena (licença livre)');
 const credito = z.string().max(90).optional().describe('Crédito da foto, ex.: "Foto: Autor / Wikimedia Commons, CC BY 2.0" (obrigatório com foto)');
@@ -14,11 +15,13 @@ export const CENA = z.object({
   barras: z.array(z.object({ rotulo: z.string().max(40), valor: z.number(), texto: z.string().max(14).optional(), destaque: z.boolean().optional() })).min(2).max(4).optional(),
   nota: z.string().max(200).optional(), numero: z.string().max(12).optional().describe('Número grande, ex.: "7,9%"'),
   fonte: z.string().max(90).optional().describe('Linha de fonte no fecho, ex.: "Fonte: Eli Lilly, TRIUMPH-5, 7 dez 2026"'),
+  fundo: Fundo.optional().describe('Fundo de textura só desta cena (substitui o padrão do Reels; false = liso). Só abstrato, nunca pessoas.'),
   foto, credito, ajusteY: z.number().min(-50).max(50).optional(), duracao: z.number().min(2.5).max(10).optional().describe('Segundos (padrão: capa 4, texto 4,5, barras 5, numero 4, fim 4)'),
 });
 export const REELS_INPUT = {
   cenas: z.array(CENA).min(1).max(8).describe('Cenas em ordem; até 45 s no total'),
   handle: z.string().max(30).optional().describe('Padrão @vivio.med'),
+  fundo: Fundo.optional().describe('Fundo de textura padrão das cenas capa e texto (ex.: "grafite-abstrato" ou "auto"); cada cena pode trocar ou desligar com o próprio `fundo`. Opcional: sem ele o Reels sai liso, como antes.'),
   preview_width: z.number().int().min(160).max(1080).optional(),
 };
 

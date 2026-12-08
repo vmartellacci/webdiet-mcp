@@ -30,7 +30,7 @@ async function tirarFotoComPessoa(spec, type) {
   return avisos;
 }
 
-export const VERSION = '1.4.1';
+export const VERSION = '1.4.2';
 
 // create_post: "type" e "tema" são OBRIGATÓRIOS — a IA não consegue gerar sem
 // perguntar ao usuário. Sem eles o zod recusa a chamada (nunca assuma formato/tema).
@@ -192,8 +192,7 @@ export function createServer(opts = {}) {
   }, async ({ query, n, tall }) => {
     const r = await searchPhotos(query, n || 12, { tall, keys: ctx.photoKeys, cache: ctx.store });
     // Vivio Med (padrão): tira das opções as fotos com pessoa (título, tags, categorias, descrição, nome do arquivo)
-    { const ok = []; let barradas = 0; for (const f of r.fotos) { const c = await pessoaNaFoto(f); if (c.rejeita) barradas++; else ok.push(f); } r.fotos = ok.map((f, i) => Object.assign({}, f, { n: i + 1 })); r.total = r.fotos.length;
-    if (barradas) { r.nota = [r.nota, `Vivio Med: ${barradas} foto(s) com pessoa foram retiradas (o pack só aceita close-up do objeto; sem foto boa, a capa sai tipográfica).`].filter(Boolean).join(' '); } }
+    { const ok = []; let barradas = 0; for (const f of r.fotos) { const c = await pessoaNaFoto(f); if (c.rejeita) barradas++; else ok.push(f); } if (barradas) { r.fotos = ok.map((f, i) => Object.assign({}, f, { n: i + 1 })); r.total = r.fotos.length; r.nota = [r.nota, `Vivio Med: ${barradas} foto(s) com pessoa foram retiradas (o pack só aceita close-up do objeto; sem foto boa, a capa sai tipográfica).`].filter(Boolean).join(' '); } }
     const lines = r.fotos.map((f) => `${f.n}. [qualidade ${f.qualidade}/100 · ${f.banco}] ${f.titulo || '(sem título)'} — ${f.autor} · ${f.licenca} · ${f.largura}×${f.altura}\n   miniatura: ${f.thumb}\n   url: ${f.url}\n   crédito: ${f.credito}${f.aviso ? '\n   aviso: ' + f.aviso : ''}${f.aviso_resolucao ? '\n   aviso: ' + f.aviso_resolucao : ''}\n   origem: ${f.pagina}`);
     const head = (r.total ? `${r.total} fotos para "${query}" (${r.candidatos} candidatas em ${r.bancos.join(', ')}; melhores primeiro):` : `Nenhuma foto para "${query}". Tente outra consulta em inglês, mais concreta.`) + (r.nota ? '\n' + r.nota : '');
     return { content: [text([head, ...lines, r.erros.length ? 'Falhas parciais: ' + r.erros.join('; ') : ''].filter(Boolean).join('\n'))], structuredContent: r };
@@ -274,8 +273,9 @@ export function createServer(opts = {}) {
       description: 'Gera um Reels do tema VivioMed: MP4 H.264 1080×1920, 30 fps, com movimento sutil da marca (entrada dos textos, barras crescendo, número contando, foto com leve aproximação e o momento de marca no fecho), mais a capa do Reels em JPEG. Só o motor VivioMed (PC do Victor) desenha vídeo; desligado, devolve um link do app com as cenas como carrossel Story para revisar. Cenas: a 1ª é "capa" (o gancho), depois texto/barras/numero e, por último, "fim" (com a linha de fonte). Números só do artigo; foto com crédito. Nada é publicado.',
       inputSchema: REELS_INPUT,
       annotations: { title: 'Reels (vídeo)', ...RO, openWorldHint: true },
-    }, async ({ cenas, handle, preview_width }) => {
+    }, async ({ cenas, handle, preview_width, fundo }) => {
       const spec = { tema: 'viviomed', handle: handle || '@vivio.med', cenas };
+      if (fundo != null && fundo !== false) spec.fundo = fundo; // fundo de textura padrão (opt-in)
       const fotoAvisoR = await tirarFotoComPessoa(spec, 'reels');
       const roteiro = reelsToStoryboard(spec);
       const vr = validate('carrossel', roteiro, { fit: false });
