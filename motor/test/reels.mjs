@@ -64,6 +64,37 @@ for (const caso of casos) {
   if (saida) { fs.writeFileSync(path.join(saida, caso.nome + '.mp4'), s.mp4); fs.writeFileSync(path.join(saida, caso.nome + '-capa.jpg'), s.jpg); quadros.forEach((q, k) => fs.writeFileSync(path.join(saida, `${caso.nome}-quadro-${String(q.info.t).replace('.', ',')}s.jpg`), q.jpg)); }
   fs.rmSync(tmp, { force: true });
 }
+// escala automática: texto curto sem foto cresce e preenche a área segura; nada passa das zonas seguras (250 em cima, 380 embaixo)
+console.log('\nescala automática do texto');
+{
+  const SAFE_TOP = 250, SAFE_BOT = 1920 - 380, ALVO = (1920 - SAFE_TOP - 380) * 0.9;
+  const curto = { tema: 'viviomed', cenas: [
+    { tipo: 'capa', tag: 'Estudo · Teste', headline: 'Treino de *força* protege o que fica', sub: 'Ensaio clínico, 40 semanas.' },
+    { tipo: 'texto', tag: 'Na prática', headline: 'Meça *além da balança*.', texto: 'Composição corporal e força entram na consulta.' },
+    { tipo: 'texto', tag: 'Ressalvas', headline: 'Fase 2.', texto: 'Resultado preliminar.', escala: false },
+    { tipo: 'fim', headline: 'Acompanhar é o cuidado.', texto: 'Salve e envie.' }] };
+  const longo = { tema: 'viviomed', cenas: [
+    { tipo: 'capa', headline: 'Um título bastante longo que já ocupa boa parte da área segura do quadro vertical do Reels *inteiro*', sub: 'E um subtítulo também razoavelmente longo, com várias palavras, para ocupar mais espaço ainda no bloco.' },
+    { tipo: 'texto', tag: 'Na prática', headline: 'Título que ocupa três ou quatro linhas no tamanho padrão do Reels vertical', texto: 'Texto longo. '.repeat(20) },
+    { tipo: 'texto', headline: 'Palavra-gigante-sem-espaços-nenhuma-quebra-possível-aqui-mesmo', texto: 'curto' },
+    { tipo: 'fim', headline: 'Fim', texto: 'ok' }] };
+  const nomes = ['curto', 'longo'];
+  for (const [k, spec] of [curto, longo].entries()) {
+    const v = validateJob({ type: 'reels', spec }); ok(v.ok, nomes[k] + ': spec válido' + (v.ok ? '' : ': ' + v.erro)); if (!v.ok) continue;
+    const o = await reels.render(v.job); const bl = o.slides[0].info.blocos;
+    bl.forEach((b, i) => { if (!b) return; ok(b.y0 >= SAFE_TOP && b.y1 <= SAFE_BOT, `${nomes[k]} cena ${i + 1}: bloco ${b.y0}–${b.y1} px dentro da área segura (${SAFE_TOP}–${SAFE_BOT}), escala ${b.escala}`); });
+    if (k === 0) {
+      ok(bl[0].escala > 1.2 && bl[1].escala > 1.2, 'texto curto: capa e "Na prática" crescem (>1,2x): ' + bl[0].escala + ' / ' + bl[1].escala);
+      ok(bl[0].y1 - bl[0].y0 <= ALVO + 1 && bl[1].y1 - bl[1].y0 <= ALVO + 1, 'bloco ocupa no máximo 90% da área segura');
+      ok([0, 1].every((i) => bl[i].y1 - bl[i].y0 >= ALVO * 0.85 || bl[i].escala >= 1.5), 'bloco curto preenche ≥85% do alvo ou chegou ao limite de escala: ' + (bl[0].y1 - bl[0].y0) + ' / ' + (bl[1].y1 - bl[1].y0) + ' px');
+      { const med = { tipo: 'texto', headline: 'O que se mede *no acompanhamento* muda a conduta.', texto: 'Com incretinas, como a tirzepatida, a perda de massa magra acompanha a perda de peso total e pode prejudicar saúde e função. Olhar só a balança é pouco.' };
+        const o2 = await reels.render(validateJob({ type: 'reels', spec: { tema: 'viviomed', cenas: [{ tipo: 'capa', headline: 'x' }, med] } }).job); const b2 = o2.slides[0].info.blocos[1];
+        ok(b2.escala > 1.2 && (b2.y1 - b2.y0 >= ALVO * 0.8 || b2.escala >= 1.6), 'texto de tamanho real (150 caracteres) preenche ≥80% do alvo ou chega ao limite: ' + (b2.y1 - b2.y0) + ' px, escala ' + b2.escala); }
+      ok(bl[2].escala === 1, 'escala:false mantém o tamanho original');
+      ok(bl[3] === null, 'cena "fim" não usa escala');
+    } else ok(bl.filter(Boolean).every((b) => b.escala >= 1), 'texto longo nunca fica menor que o original por causa da escala');
+  }
+}
 // recusas
 console.log('\nrecusas');
 ok(!validateJob({ type: 'reels', spec: { tema: 'webdiet', cenas: [{ tipo: 'capa', headline: 'x' }] } }).ok, 'tema que não é viviomed');

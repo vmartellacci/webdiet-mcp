@@ -112,6 +112,17 @@ ok((await call({ path: '/render', method: 'POST', headers: { 'Content-Type': 'ap
   fs.writeFileSync(path.join(md, 'tokens.json'), 'adulterado');
   ok(/alterado/.test(loadMarca({ stateDir: tmp, marcaDir: md, engineId: 'viviomed', engine: { protegido: true } }).motivo), 'arquivo da marca adulterado (SHA-256) → recusa');
 }
+// escala automática do texto do Reels (função pura)
+{
+  await import('../pagina/escala.js'); const { maior } = globalThis.MotorEscala;
+  const alt = (s) => 400 * s; // altura do bloco cresce linearmente com a escala
+  ok(maior((s) => alt(s) <= 1000, 1.6) === 1.6, 'cabe inteiro → sobe até o limite (smax)');
+  { const s = maior((s) => alt(s) <= 800, 3); ok(s > 1.99 && s <= 2, 'maior escala em que cabe (≈2,00)'); ok(alt(s) <= 800, 'resultado nunca passa do espaço'); }
+  ok(maior((s) => alt(s) <= 300, 2) === 1, 'bloco já não cabe em 1,0x → não mexe (1)');
+  ok(maior(() => true, 1) === 1 && maior(() => true, 0.5) === 1 && maior(() => true, NaN) === 1, 'smax ≤ 1 ou inválido → 1');
+  ok(maior((s) => alt(s) <= 1000.5, 9) <= 2.5, 'sem estourar mesmo com smax alto');
+  for (const lim of [450, 520, 777, 999.9]) { const s = maior((x) => alt(x) <= lim, 5); ok(s >= 1 && alt(s) <= lim + 1e-9, 'sempre dentro do espaço: lim ' + lim); }
+}
 srv.close();
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`motor unit tests OK (${n} checks)`);
