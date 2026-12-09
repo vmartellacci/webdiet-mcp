@@ -40,6 +40,20 @@ function mockFetch(granted, commentResult) {
       if (granted === null) return { ok: false, status: 500, json: async () => ({ error: { message: 'boom', code: 1 } }) };
       return { ok: true, status: 200, json: async () => ({ data: granted.map((p) => ({ permission: p, status: 'granted' })) }) };
     }
+    if (s.includes('business_discovery')) {
+      calls.push({ url: s, body: '' });
+      return { ok: true, status: 200, json: async () => ({ business_discovery: { media: { data: [
+        { id: '17900000000000001', permalink: 'https://www.instagram.com/p/ABC123/', caption: 'Caneta e álcool nas festas: a dúvida de dezembro' },
+        { id: '17900000000000002', permalink: 'https://www.instagram.com/reel/XYZ789/', caption: 'Outro post qualquer' },
+      ] } } }) };
+    }
+    if (/\/999\/mentions$/.test(s) && opts.method === 'POST') {
+      calls.push({ url: s, body: String(opts.body || '') });
+      if (commentResult && commentResult.error) {
+        return { ok: false, status: 400, json: async () => ({ error: commentResult.error }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ id: '18000000000000002' }) };
+    }
     if (/\/\d+\/comments$/.test(s) && opts.method === 'POST') {
       calls.push({ url: s, body: String(opts.body || '') });
       if (commentResult && commentResult.error) {
@@ -142,6 +156,74 @@ function mockFetch(granted, commentResult) {
     'F2 status com tudo: can_comment e can_publish true');
   j = await (await handleInstagram(req('/instagram/status', { headers: auth }), env(kv), mockFetch(null))).json();
   ok(j.connected === true && j.can_comment === null, 'F3 status sem conseguir conferir: can_comment null');
+}
+
+
+// (G) username+permalink: resolve media_id via business_discovery e comenta
+{
+  const kv = mockKv(); await kv.put(IG_KEY, tokenRec());
+  const f = mockFetch(ALL);
+  const r = await handleInstagram(
+    commentReq({ username: '@drgiorelli', permalink: 'https://www.instagram.com/p/ABC123/', message: 'Essa dúvida aparece toda semana.' }, auth),
+    env(kv), f);
+  const j = await r.json();
+  ok(r.status === 200 && j.commented === true && j.media_id === '17900000000000001',
+    'G1 discovery: resolve media_id pelo permalink e comenta');
+  ok(f.calls.some((c) => decodeURIComponent(c.url).includes('business_discovery.username(drgiorelli)')),
+    'G2 discovery: chama business_discovery.username(drgiorelli)');
+  ok(f.calls.some((c) => c.url.endsWith('/17900000000000001/comments')),
+    'G3 discovery: comenta no media_id resolvido');
+  ok(j.resolvido && j.resolvido.username === 'drgiorelli', 'G4 discovery: resposta diz de quem era o post');
+  // trecho da legenda também resolve
+  const f2 = mockFetch(ALL);
+  const r2 = await handleInstagram(
+    commentReq({ username: 'drgiorelli', legenda_trecho: 'álcool nas festas', message: 'oi' }, auth), env(kv), f2);
+  ok(r2.status === 200 && (await r2.json()).media_id === '17900000000000001',
+    'G5 discovery: resolve por trecho da legenda');
+  // permalink que não está nos recentes: 404 claro, sem comentar
+  const f3 = mockFetch(ALL);
+  const r3 = await handleInstagram(
+    commentReq({ username: 'drgiorelli', permalink: 'https://www.instagram.com/p/NAOEXISTE/', message: 'oi' }, auth), env(kv), f3);
+  ok(r3.status === 404 && /Não achei esse post/.test((await r3.json()).error)
+    && !f3.calls.some((c) => c.url.endsWith('/comments')),
+    'G6 discovery: post não achado = 404 pt-BR, não comenta');
+}
+
+// (H) terceiro sem menção: Graph 100/33 vira erro pt-BR claro (limite da API)
+{
+  const kv = mockKv(); await kv.put(IG_KEY, tokenRec());
+  const f = mockFetch(ALL, { error: { message: "Unsupported post request. Object with ID '18142745440711754' does not exist, cannot be loaded due to missing permissions, or does not support this operation.", code: 100, error_subcode: 33 } });
+  const r = await handleInstagram(commentReq({ media_id: '18142745440711754', message: 'oi' }, auth), env(kv), f);
+  const j = await r.json();
+  ok(r.status === 403 && j.code === 'terceiro_sem_mencao', 'H1 100/33: 403 terceiro_sem_mencao');
+  ok(/não deixa comentar pela API em post de outra conta/.test(j.error) && /mencionada/.test(j.error) && /app do Instagram/.test(j.error),
+    'H2 100/33: erro explica o limite e o caminho (menção ou app)');
+  ok(!JSON.stringify(j).includes(LONG), 'H3 100/33: não expõe token');
+}
+
+// (I) menção: responde via POST /{ig_id}/mentions (único caminho em terceiro)
+{
+  const kv = mockKv(); await kv.put(IG_KEY, tokenRec());
+  const f = mockFetch(ALL);
+  const r = await handleInstagram(
+    commentReq({ media_id: '17900000000000001', mencao: true, message: 'Obrigado pela menção!' }, auth), env(kv), f);
+  const j = await r.json();
+  ok(r.status === 200 && j.commented === true && j.via === 'mencao', 'I1 menção legenda: comenta via mentions');
+  ok(f.calls.length === 1 && f.calls[0].url.endsWith('/999/mentions'), 'I2 menção: POST /{ig_user_id}/mentions');
+  const params = new URLSearchParams(f.calls[0].body);
+  ok(params.get('media_id') === '17900000000000001' && params.get('message') === 'Obrigado pela menção!' && !params.get('comment_id'),
+    'I3 menção legenda: media_id + message, sem comment_id');
+  // menção num comentário: comment_id vai junto
+  const f2 = mockFetch(ALL);
+  const r2 = await handleInstagram(
+    commentReq({ media_id: '17900000000000001', comment_id: '18011111111111111', message: 'Valeu!' }, auth), env(kv), f2);
+  const p2 = new URLSearchParams(f2.calls[0].body);
+  ok(r2.status === 200 && f2.calls[0].url.endsWith('/999/mentions') && p2.get('comment_id') === '18011111111111111',
+    'I4 menção comentário: comment_id junto, rota mentions');
+  // sem media_id nem username+permalink: 400 orientando
+  const r3 = await handleInstagram(commentReq({ message: 'oi' }, auth), env(kv), mockFetch(ALL));
+  ok(r3.status === 400 && /username \+ permalink/.test((await r3.json()).error),
+    'I5 sem destino: 400 orienta media_id ou username+permalink');
 }
 
 console.log('instagram-comment: ' + n + ' checks ok');

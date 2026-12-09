@@ -431,18 +431,38 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
   }
 
   if (url.pathname === '/instagram/comment' && request.method === 'POST') {
-    // Comentar em post de terceiro como a conta conectada (só com confirmação
-    // explícita do Victor via ferramenta MCP instagram_comentar). A chave MCP
-    // já foi exigida na trava global acima. POST /{media_id}/comments no
-    // Graph exige instagram_manage_comments.
+    // Comentar como a conta conectada (só com confirmação explícita do Victor
+    // via ferramenta MCP instagram_comentar). A chave MCP já foi exigida na
+    // trava global acima. Limite real do Graph (provado 2026-12-09, erro
+    // 100/33 nos 3 posts de terceiros): POST /{media_id}/comments só escreve
+    // em mídia da PRÓPRIA conta autorizada — a permissão
+    // instagram_manage_comments cobre o que a conta que concedeu criou, não
+    // post de terceiro, mesmo com o media id certo. Em post de terceiro o
+    // caminho oficial é responder menção: POST /{ig_user_id}/mentions com
+    // media_id (+ comment_id quando a menção foi num comentário), válido só
+    // quando @vivio.med foi mencionada na legenda ou num comentário.
+    // business_discovery resolve o media id do Graph a partir de
+    // username+permalink/trecho da legenda (leitura pública de conta
+    // profissional), mas não muda essa regra de escrita.
     if (!kv) return corsJson({ error: 'O servidor ainda não está configurado para o Instagram. Fale com quem cuida do servidor.' }, 500);
     const raw = await kv.get(IG_KEY);
     let rec = null; try { rec = raw && JSON.parse(raw); } catch (e) {}
     if (!rec || !rec.token || !rec.ig_user_id) return corsJson({ error: 'Instagram não conectado. Conecte a conta da VivioMed antes de comentar.' }, 400);
     let body = null; try { body = await request.json(); } catch (e) {}
-    const mediaId = body && typeof body.media_id === 'string' ? body.media_id.trim() : '';
-    const message = body && typeof body.message === 'string' ? body.message.trim() : '';
-    if (!/^\d+$/.test(mediaId)) return corsJson({ error: 'Não sei em qual post comentar. Confira o media_id e tente de novo.' }, 400);
+    const str = (v) => (typeof v === 'string' ? v.trim() : '');
+    let mediaId = str(body && body.media_id);
+    const username = str(body && body.username).replace(/^@/, '');
+    const permalink = str(body && body.permalink);
+    const trecho = str(body && (body.legenda_trecho || body.caption));
+    const commentId = str(body && body.comment_id);
+    const mencao = !!(body && body.mencao) || !!commentId;
+    const message = str(body && body.message);
+    if (mediaId && !/^\d+$/.test(mediaId)) return corsJson({ error: 'Não sei em qual post comentar. Confira o media_id e tente de novo.' }, 400);
+    if (commentId && !/^\d+$/.test(commentId)) return corsJson({ error: 'comment_id inválido. Confira o comentário da menção e tente de novo.' }, 400);
+    if (username && !/^[A-Za-z0-9._]{1,30}$/.test(username)) return corsJson({ error: 'username inválido. Confira o @ do post e tente de novo.' }, 400);
+    if (!mediaId && !(username && (permalink || trecho))) {
+      return corsJson({ error: 'Não sei em qual post comentar. Passe media_id, ou username + permalink (ou trecho da legenda) do post.' }, 400);
+    }
     if (!message) return corsJson({ error: 'O comentário está vazio. Escreva o texto antes de mandar.' }, 400);
     if (message.length > 2200) return corsJson({ error: 'O comentário está longo demais para o Instagram. Encurte e tente de novo.' }, 400);
     { const rl = await igRateLimit(kv, 'comment'); if (!rl.ok) return corsJson({ error: 'Limite de ' + rl.max + ' comentários por hora atingido (proteção da conta). Tente de novo em ' + Math.ceil(rl.retry / 60) + ' min.' }, 429); }
@@ -451,14 +471,46 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
     if (missing && missing.includes(IG_COMMENT_PERMISSION)) {
       return corsJson({ error: 'Não foi possível comentar: ' + missingPublishText([IG_COMMENT_PERMISSION]), missing_permissions: [IG_COMMENT_PERMISSION] }, 403);
     }
+    const terceiroMsg = 'O Instagram não deixa comentar pela API em post de outra conta que não mencionou a @' + (rec.username || 'vivio.med') +
+      ': a permissão de comentários só cobre posts da própria conta. Em post de terceiro, só dá para responder quando a @' + (rec.username || 'vivio.med') +
+      ' foi mencionada na legenda ou num comentário (passe mencao: true, com comment_id se a menção foi num comentário). Sem menção, o comentário precisa ser feito no app do Instagram.';
     try {
+      let resolvido = null;
+      if (!mediaId) {
+        // Resolve o media id do Graph via business_discovery (conta
+        // profissional pública; não precisa de autorização do dono).
+        const fields = 'business_discovery.username(' + username + '){media.limit(50){id,permalink,caption}}';
+        const j = await graphJson(fetchImpl, '/' + rec.ig_user_id, { fields, access_token: rec.token });
+        const medias = (((j || {}).business_discovery || {}).media || {}).data || [];
+        const code = (u) => { const m = String(u || '').match(/instagram\.com\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/); return m ? m[1] : ''; };
+        const alvo = code(permalink);
+        const hit = medias.find((m) => alvo && code(m.permalink) === alvo)
+          || medias.find((m) => trecho && String(m.caption || '').toLowerCase().includes(trecho.toLowerCase()));
+        if (!hit || !hit.id) {
+          return corsJson({ error: 'Não achei esse post nos recentes de @' + username + ' para resolver o media_id. Confira o permalink (ou o trecho da legenda) e tente de novo; post antigo demais pode não aparecer na busca.' }, 404);
+        }
+        mediaId = String(hit.id);
+        resolvido = { username, permalink: hit.permalink || permalink || null };
+      }
+      if (mencao) {
+        const params = { media_id: mediaId, message, access_token: rec.token };
+        if (commentId) params.comment_id = commentId;
+        const c = await graphPost(fetchImpl, '/' + rec.ig_user_id + '/mentions', params);
+        if (!c.id) throw new Error('sem comment_id');
+        return corsJson({ commented: true, via: 'mencao', comment_id: c.id, media_id: mediaId, ...(resolvido ? { resolvido } : {}) });
+      }
       const c = await graphPost(fetchImpl, '/' + mediaId + '/comments', { message, access_token: rec.token });
       if (!c.id) throw new Error('sem comment_id');
-      return corsJson({ commented: true, comment_id: c.id, media_id: mediaId });
+      return corsJson({ commented: true, via: 'proprio', comment_id: c.id, media_id: mediaId, ...(resolvido ? { resolvido } : {}) });
     } catch (e) {
       const g = e && e.body && e.body.error;
       if (g && g.code === 10) {
         return corsJson({ error: 'Não foi possível comentar: ' + missingPublishText([IG_COMMENT_PERMISSION]), missing_permissions: [IG_COMMENT_PERMISSION] }, 403);
+      }
+      if (g && g.code === 100 && g.error_subcode === 33) {
+        // 100/33 = objeto não existe PARA ESTE TOKEN: mídia de terceiro sem
+        // menção (ou id que não é media id do Graph). Erro claro, sem retry.
+        return corsJson({ error: 'Não comentou. ' + terceiroMsg, code: 'terceiro_sem_mencao', media_id: mediaId || null }, 403);
       }
       const detail = g && g.message ? ' Detalhe: ' + g.message + (g.code ? ' (código ' + g.code + (g.error_subcode ? '/' + g.error_subcode : '') + ')' : '') : '';
       return corsJson({ error: 'Não foi possível comentar agora. Confira a conexão e tente de novo.' + detail }, 502);

@@ -413,19 +413,34 @@ export function createServer(opts = {}) {
 
   server.registerTool('instagram_comentar', {
     title: 'Instagram: comentar um post',
-    description: 'Comenta em um post (inclusive de terceiro) como a @vivio.med, pela API. SÓ chame depois que o usuário aprovar explicitamente o texto exato do comentário, passando confirmacao: "COMENTAR". Comentário bem humano, reagindo ao conteúdo do post, sem autopromoção e nunca genérico. Precisa da permissão instagram_manage_comments no token; confira com instagram_status (can_comment).',
+    description: 'Comenta como a @vivio.med, pela API. SÓ chame depois que o usuário aprovar explicitamente o texto exato do comentário, passando confirmacao: "COMENTAR". Comentário bem humano, reagindo ao conteúdo do post, sem autopromoção e nunca genérico. Precisa da permissão instagram_manage_comments no token; confira com instagram_status (can_comment). LIMITE DO INSTAGRAM: a API só comenta em post da própria @vivio.med; em post de terceiro, só responde quando a @vivio.med foi mencionada na legenda ou num comentário (mencao: true, com comment_id se a menção foi num comentário). Sem menção, o Graph recusa (erro 100/33) e o comentário precisa ser feito no app. Para achar o media_id de um post de terceiro, passe username + permalink (ou legenda_trecho) que o servidor resolve via business_discovery.',
     inputSchema: {
-      media_id: z.string().describe('Id do post onde comentar'),
+      media_id: z.string().optional().describe('Id do post onde comentar (media id do Graph), se já souber'),
+      username: z.string().optional().describe('@ do dono do post, para resolver o media_id via business_discovery'),
+      permalink: z.string().optional().describe('Link do post (instagram.com/p/... ou /reel/...), junto do username'),
+      legenda_trecho: z.string().optional().describe('Trecho da legenda do post, alternativa ao permalink para resolver o media_id'),
+      mencao: z.boolean().optional().describe('true quando a @vivio.med foi mencionada no post (legenda ou comentário): responde pela rota de menções, único caminho em post de terceiro'),
+      comment_id: z.string().optional().describe('Id do comentário que mencionou a @vivio.med, quando a menção foi num comentário'),
       texto: z.string().min(1).max(2200).describe('Texto exato do comentário, já aprovado pelo usuário'),
       confirmacao: z.literal('COMENTAR').describe('Só depois da confirmação explícita do usuário'),
     },
     annotations: { title: 'Instagram: comentar post', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-  }, async ({ media_id, texto }) => {
+  }, async ({ media_id, username, permalink, legenda_trecho, mencao, comment_id, texto }) => {
+    if (!media_id && !(username && (permalink || legenda_trecho))) {
+      return { isError: true, content: [text('Não sei em qual post comentar. Passe media_id, ou username + permalink (ou legenda_trecho) do post.')] };
+    }
     try {
-      const r = await igFetch(igBase() + '/instagram/comment', { method: 'POST', headers: igHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ media_id, message: texto }) });
+      const payload = { message: texto };
+      if (media_id) payload.media_id = media_id;
+      if (username) payload.username = username;
+      if (permalink) payload.permalink = permalink;
+      if (legenda_trecho) payload.legenda_trecho = legenda_trecho;
+      if (mencao) payload.mencao = true;
+      if (comment_id) payload.comment_id = comment_id;
+      const r = await igFetch(igBase() + '/instagram/comment', { method: 'POST', headers: igHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(payload) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.commented) return { isError: true, content: [text('Não comentou: ' + (j.error || ('HTTP ' + r.status)))], structuredContent: j };
-      return { content: [text(`Comentário publicado no post ${media_id} (id ${j.comment_id}).`)], structuredContent: j };
+      return { content: [text(`Comentário publicado no post ${j.media_id} (id ${j.comment_id}${j.via === 'mencao' ? ', via menção' : ''}).`)], structuredContent: j };
     } catch (e) { return { isError: true, content: [text('Não consegui comentar: ' + e.message)] }; }
   });
 
