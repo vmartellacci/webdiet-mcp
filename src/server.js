@@ -6,31 +6,12 @@ import { TYPES, validate, summarize } from './schema.js';
 import { buildLink, buildSpecUrlLink, decodeSpec, DEFAULT_APP_URL } from './link.js';
 import { hostSpec, DEFAULT_LINK_MAX } from './hosting.js';
 import { searchPhotos } from './photos.js';
-import { pessoaNaFoto, ehViviomed } from './pessoas.js';
 import { searchArticles, readArticle } from './articles.js';
 import { createPost } from './compose.js';
 import { readLastType, proximoTipo } from './hosting.js';
-import { REELS_INPUT, reelsToStoryboard } from './reels-mcp.js';
 import { styleGuide, captionTemplate, artigoCarrosselPrompt, SCHEMA_DOC, EXAMPLE_GLP1 } from './style.js';
 
-// Vivio Med: nenhuma foto com pessoa (inclusive URL passada no spec) chega ao motor. Tira a foto e a capa sai tipográfica.
-async function tirarFotoComPessoa(spec, type) {
-  const avisos = [];
-  if (!spec || typeof spec !== 'object') return avisos;
-  const viv = type === 'reels' ? true : ehViviomed(spec, type);
-  if (!viv) return avisos;
-  const alvos = [];
-  if (spec.foto) alvos.push([spec, 'capa']);
-  for (const [i, c] of (spec.cenas || []).entries()) if (c && c.foto) alvos.push([c, 'cena ' + (i + 1)]);
-  for (const [i, c] of (spec.slides || []).entries()) if (c && typeof c.foto === 'string' && /^https:/.test(c.foto)) alvos.push([c, 'slide ' + (i + 1)]);
-  for (const [o, nome] of alvos) {
-    const c = await pessoaNaFoto(o.foto);
-    if (c.rejeita) { delete o.foto; delete o.credito; delete o.creditoNaArte; if (o === spec && (!spec.layout || spec.layout === 'sobre')) spec.layout = 'tipografico'; avisos.push(`Vivio Med: foto da ${nome} retirada (${c.motivo}); sai tipográfica.`); }
-  }
-  return avisos;
-}
-
-export const VERSION = '1.4.2';
+export const VERSION = '1.1.0';
 
 // create_post: "type" e "tema" são OBRIGATÓRIOS — a IA não consegue gerar sem
 // perguntar ao usuário. Sem eles o zod recusa a chamada (nunca assuma formato/tema).
@@ -44,7 +25,6 @@ export const CREATE_POST_INPUT = {
   auto_photo: z.boolean().optional().describe('Escolher foto sozinho quando não houver (padrão true)'),
   check_render: z.boolean().optional().describe('Conferir o caber renderizando (padrão true onde há Chromium)'),
   caption: z.record(z.string(), z.any()).optional().describe('Sobrescreve campos da legenda (gancho, pratica, hashtags, alt…)'),
-  imagens: z.boolean().optional().describe('Devolver as artes finais em JPEG 1080 (motor do PC do Victor), além do link — padrão true; se o motor estiver desligado, vem só o link'),
 };
 const RO = { readOnlyHint: true, destructiveHint: false, idempotentHint: true };
 const text = (t) => ({ type: 'text', text: t });
@@ -57,38 +37,15 @@ export async function ultimoTipoPost(store) {
 }
 
 
-// v1.8 (segurança): o specUrl de um link só é baixado de origens conhecidas — o app (GitHub Pages),
-// os links curtos do próprio Worker (/s/<hash>.json, lidos direto do KV) e gists do Victor.
-// Qualquer outro host é recusado (evita usar o servidor para buscar endereços arbitrários).
-export const SPEC_HOSTS = ['vmartellacci.github.io', 'webdiet-mcp.vmartellacci.workers.dev'];
-export function specUrlAllowed(u, publicUrl) {
-  let x; try { x = new URL(String(u)); } catch (e) { return { ok: false, motivo: 'specUrl inválido' }; }
-  if (x.protocol !== 'https:') return { ok: false, motivo: 'specUrl precisa ser https' };
-  if (x.username || x.password || (x.port && x.port !== '443')) return { ok: false, motivo: 'specUrl com credencial ou porta não é aceito' };
-  const own = (() => { try { return publicUrl ? new URL(publicUrl).host : ''; } catch (e) { return ''; } })();
-  const h = x.hostname.toLowerCase();
-  const m = x.pathname.match(/^\/s\/([a-f0-9]{8,64})\.json$/);
-  if ((h === 'webdiet-mcp.vmartellacci.workers.dev' || (own && x.host === own)) && m) return { ok: true, kvId: m[1], host: h };
-  if (h === 'vmartellacci.github.io' && /^\/texto-no-traco\//.test(x.pathname)) return { ok: true, host: h };
-  if (h === 'gist.githubusercontent.com' && /^\/vmartellacci\//.test(x.pathname)) return { ok: true, host: h };
-  return { ok: false, motivo: 'specUrl de host não permitido (' + h + '): use o link que o create_post devolveu' };
-}
-
-/** Lê um post a partir do link do app (#tipo?spec=… ou #tipo?specUrl=…) ou de um spec.
- *  opts: { store, publicUrl } — links curtos do próprio Worker são lidos direto do KV. */
-export async function parsePostLink(link, spec, opts = {}) {
+/** Lê um post a partir do link do app (#tipo?spec=… ou #tipo?specUrl=…) ou de um spec. */
+export async function parsePostLink(link, spec) {
   if (spec && typeof spec === 'object') return { type: null, spec };
   const m = String(link || '').match(/#(carrossel|cartao|texto)\?([^\s]+)/);
   if (!m) throw new Error('link não reconhecido: cole o link do app (#carrossel?spec=… ou #carrossel?specUrl=…) ou passe o spec');
   const params = new URLSearchParams(m[2]);
   if (params.get('spec')) return { type: m[1], spec: decodeSpec(params.get('spec')) };
   if (params.get('specUrl')) {
-    const al = specUrlAllowed(params.get('specUrl'), opts.publicUrl);
-    if (!al.ok) throw new Error(al.motivo);
-    if (al.kvId && opts.store) { const j = await opts.store.get(al.kvId); if (!j) throw new Error('spec do link curto não encontrado (expirou?)'); return { type: m[1], spec: JSON.parse(j) }; }
-    const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 15000);
-    let r; try { r = await fetch(params.get('specUrl'), { signal: ctl.signal, redirect: 'error' }); } finally { clearTimeout(to); }
-    if (r.ok && +(r.headers.get('content-length') || 0) > 2e6) throw new Error('spec grande demais');
+    const r = await fetch(params.get('specUrl'));
     if (!r.ok) throw new Error('não consegui baixar o spec do link (HTTP ' + r.status + ')');
     return { type: m[1], spec: await r.json() };
   }
@@ -116,11 +73,11 @@ export function patchSpec(spec, patch) {
  */
 export function createServer(opts = {}) {
   const appUrl = opts.appUrl || DEFAULT_APP_URL;
-  const ctx = { appUrl, renderer: opts.renderer, motor: opts.motor || null, store: opts.store, publicUrl: opts.publicUrl, githubToken: opts.githubToken, linkMax: opts.linkMax, photoKeys: opts.photoKeys || {} };
+  const ctx = { appUrl, renderer: opts.renderer, store: opts.store, publicUrl: opts.publicUrl, githubToken: opts.githubToken, linkMax: opts.linkMax, photoKeys: opts.photoKeys || {}, mcpKey: opts.mcpKey };
   const server = new McpServer(
     { name: 'webdiet-posts', title: 'WebDiet posts', version: VERSION, websiteUrl: 'https://github.com/vmartellacci/webdiet-mcp' },
     {
-      instructions: 'Transforma artigos científicos (nutrição, endocrinologia) em posts de Instagram já no design do app WebDiet posts. O TEMA É VIVIOMED, SEMPRE — só use outro tema (WebDiet) se o usuário pedir explicitamente. Antes de gerar qualquer post, pergunte ao usuário o tipo de post (carrossel científico, post com cartão ou texto no traço) e o visual — layout (Sobre a foto, Cartão, Faixa ou Tipográfico), variante (Grafite, Lima, Verde ou Claro) e formato (Post 1080×1350 ou Story 1080×1920; Quadrado só no texto no traço); só gere depois da resposta — nunca assuma o formato nem o mesmo visual. INTERCALE O TIPO: antes de perguntar o formato, consulte ultimo_tipo_post e SUGIRA um tipo diferente do último (rotação carrossel → cartão → texto → carrossel) — nunca o mesmo tipo duas vezes seguidas; se o usuário escolher outro, respeite; se não escolher, use a sugestão. Se o usuário não escolher o visual, varie a cada post (o servidor varia sozinho quando o spec não traz o visual). Fluxo: search_articles ou read_article → escreva o spec em pt-BR com webdiet_style_guide (com "tema"/"theme" = "viviomed", só outro se o usuário pedir) → create_post com o parâmetro "tema" (escolhe a foto, confere tamanho e números, devolve link + legenda). VIVIOMED JÁ É O FORMATO: quando o tema é VivioMed, NÃO pergunte as regras da marca (cores, tom, hashtags) e NÃO descreva o post como WebDiet — a identidade VivioMed (cores, fontes, logo) é aplicada pelo app, sozinha, a partir do tema; você só escreve o conteúdo e passa "tema": "viviomed" no spec e no create_post. Nunca use @webdiet.com.br nem #webdiet num post VivioMed. NENHUM formato é o padrão — nunca chame o carrossel de padrão nem o assuma. Só números do artigo. Nada é publicado sem o toque de aprovação do usuário no app. FOTO EXCELENTE, SEMPRE: passe photo_query com a CENA concreta em inglês (quem + fazendo o quê + onde, ex.: "elderly woman lifting dumbbells gym") — o MCP busca em todos os bancos (Pexels, Unsplash, Pixabay, Openverse, Wikimedia), pontua cada candidata e ESCOLHE a melhor sozinho; foto abaixo da barra de qualidade não entra e o post sai tipográfico. GOSTO DO VICTOR: close-up editorial do objeto do tema, fundo limpo desfocado, luz premium (referência: caneta de tirzepatida em close); evite pessoa genérica sorrindo, foto de rua amadora e cena poluída. Nunca aceite foto ruim, genérica ou que não combine com o público do estudo; se as alternativas forem melhores, troque. O MCP ENXERGA E EDITA: ver_post lê um link/spec, editar_post aplica alterações e devolve link novo, instagram_status/instagram_feed mostram a conta e os posts, instagram_apagar_post apaga com confirmação explícita do usuário.',
+      instructions: 'Transforma artigos científicos (nutrição, endocrinologia) em posts de Instagram já no design do app WebDiet posts. O TEMA É VIVIOMED, SEMPRE — só use outro tema (WebDiet) se o usuário pedir explicitamente. Antes de gerar qualquer post, pergunte ao usuário o tipo de post (carrossel científico, post com cartão ou texto no traço) e o visual — layout (Sobre a foto, Cartão, Faixa ou Tipográfico), variante (Grafite, Lima, Verde ou Claro) e formato (Post 1080×1350 ou Story 1080×1920; Quadrado só no texto no traço); só gere depois da resposta — nunca assuma o formato nem o mesmo visual. INTERCALE O TIPO: antes de perguntar o formato, consulte ultimo_tipo_post e SUGIRA um tipo diferente do último (rotação carrossel → cartão → texto → carrossel) — nunca o mesmo tipo duas vezes seguidas; se o usuário escolher outro, respeite; se não escolher, use a sugestão. Se o usuário não escolher o visual, varie a cada post (o servidor varia sozinho quando o spec não traz o visual). Fluxo: search_articles ou read_article → escreva o spec em pt-BR com webdiet_style_guide (com "tema"/"theme" = "viviomed", só outro se o usuário pedir) → create_post com o parâmetro "tema" (escolhe a foto, confere tamanho e números, devolve link + legenda). VIVIOMED JÁ É O FORMATO: quando o tema é VivioMed, NÃO pergunte as regras da marca (cores, tom, hashtags) e NÃO descreva o post como WebDiet — a identidade VivioMed (cores, fontes, logo) é aplicada pelo app, sozinha, a partir do tema; você só escreve o conteúdo e passa "tema": "viviomed" no spec e no create_post. Nunca use @webdiet.com.br nem #webdiet num post VivioMed. NENHUM formato é o padrão — nunca chame o carrossel de padrão nem o assuma. Só números do artigo. Nada é publicado sem o toque de aprovação do usuário no app. FOTO EXCELENTE, SEMPRE: passe photo_query com a CENA concreta em inglês (quem + fazendo o quê + onde, ex.: "elderly woman lifting dumbbells gym") — o MCP busca em todos os bancos (Pexels, Unsplash, Pixabay, Openverse, Wikimedia), pontua cada candidata e ESCOLHE a melhor sozinho; foto abaixo da barra de qualidade não entra e o post sai tipográfico. GOSTO DO VICTOR: close-up editorial do objeto do tema, fundo limpo desfocado, luz premium (referência: caneta de tirzepatida em close); evite pessoa genérica sorrindo, foto de rua amadora e cena poluída. Nunca aceite foto ruim, genérica ou que não combine com o público do estudo; se as alternativas forem melhores, troque. O MCP ENXERGA E EDITA: ver_post lê um link/spec, editar_post aplica alterações e devolve link novo, instagram_status/instagram_feed mostram a conta e os posts, instagram_apagar_post apaga e instagram_comentar comenta em post de terceiro, ambos só com confirmação explícita do usuário e texto aprovado por ele.',
       ...(opts.jsonSchemaValidator ? { jsonSchemaValidator: opts.jsonSchemaValidator } : {}),
     },
   );
@@ -191,9 +148,6 @@ export function createServer(opts = {}) {
     annotations: { title: 'Buscar fotos de licença livre', ...RO, openWorldHint: true },
   }, async ({ query, n, tall }) => {
     const r = await searchPhotos(query, n || 12, { tall, keys: ctx.photoKeys, cache: ctx.store });
-    // Vivio Med (padrão): tira das opções as fotos com pessoa (título, tags, categorias, descrição, nome do arquivo)
-    { const ok = []; let barradas = 0; for (const f of r.fotos) { const c = await pessoaNaFoto(f); if (c.rejeita) barradas++; else ok.push(f); } r.fotos = ok.map((f, i) => Object.assign({}, f, { n: i + 1 })); r.total = r.fotos.length;
-    if (barradas) { r.nota = [r.nota, `Vivio Med: ${barradas} foto(s) com pessoa foram retiradas (o pack só aceita close-up do objeto; sem foto boa, a capa sai tipográfica).`].filter(Boolean).join(' '); } }
     const lines = r.fotos.map((f) => `${f.n}. [qualidade ${f.qualidade}/100 · ${f.banco}] ${f.titulo || '(sem título)'} — ${f.autor} · ${f.licenca} · ${f.largura}×${f.altura}\n   miniatura: ${f.thumb}\n   url: ${f.url}\n   crédito: ${f.credito}${f.aviso ? '\n   aviso: ' + f.aviso : ''}${f.aviso_resolucao ? '\n   aviso: ' + f.aviso_resolucao : ''}\n   origem: ${f.pagina}`);
     const head = (r.total ? `${r.total} fotos para "${query}" (${r.candidatos} candidatas em ${r.bancos.join(', ')}; melhores primeiro):` : `Nenhuma foto para "${query}". Tente outra consulta em inglês, mais concreta.`) + (r.nota ? '\n' + r.nota : '');
     return { content: [text([head, ...lines, r.erros.length ? 'Falhas parciais: ' + r.erros.join('; ') : ''].filter(Boolean).join('\n'))], structuredContent: r };
@@ -206,103 +160,18 @@ export function createServer(opts = {}) {
     annotations: { title: 'Criar post (link do app + legenda)', ...RO, openWorldHint: true },
   }, async (input) => {
     let r;
-    // v1.8 · motor do PC: quando ligado, a checagem visual usa a renderização FINAL (a mesma que vira as artes),
-    // então as imagens saem sem renderizar duas vezes. Desligado: comportamento de antes (só link).
-    // cada tema tem o SEU motor (VivioMed ≠ pessoal); o padrão do create_post é VivioMed
-    const temaIn = input.tema || 'viviomed';
-    const st = ctx.motor && input.imagens !== false ? await ctx.motor.status(input.type, { tema: temaIn, theme: temaIn }).catch(() => null) : null;
-    const memo = new Map();
-    const motorAdapter = async (type, spec) => {
-      const key = type + '|' + JSON.stringify(spec);
-      if (!memo.has(key)) memo.set(key, ctx.motor.render(type, spec, { formats: ['jpg'] }));
-      const out = await memo.get(key);
-      if (!out.ok) throw new Error(out.message);
-      return out.imagens.map((im) => ({ mime: 'image/jpeg', data: '', width: im.width, height: im.height, info: im.info }));
-    };
-    const useMotor = !!(st && st.online);
-    try { r = await createPost(input, useMotor ? Object.assign({}, ctx, { renderer: motorAdapter }) : ctx); }
+    try { r = await createPost(input, ctx); }
     catch (e) { return { isError: true, content: [text('Falhou: ' + e.message)] }; }
-    let final = null;
-    if (r.status === 'ok' && useMotor) {
-      const key = r.type + '|' + JSON.stringify(r.spec);
-      try { final = await (memo.get(key) || ctx.motor.render(r.type, r.spec, { formats: ['jpg'] })); } catch (e) { final = { ok: false, message: e.message }; }
-      if (final && final.ok) { r.imagens = final.imagens; r.motor = { tempos: final.tempos, app: final.app, expira_em: final.expira_em, cache: !!final.cache }; if (final.avisos && final.avisos.length) r.warnings.push(...final.avisos.map((a) => 'motor: ' + a)); }
-      else r.notes.push('Artes finais indisponíveis agora (' + ((final && final.message) || 'motor') + '): abra o link do app para exportar.');
-    } else if (r.status === 'ok' && ctx.motor && input.imagens !== false) r.notes.push(`Motor de imagens desligado (${ctx.motor.engineFor && ctx.motor.engineFor(r.type, r.spec) === 'pessoal' ? 'motor pessoal' : 'motor VivioMed'}, PC do Victor): abra o link do app para ver e exportar as artes.`);
     if (r.status === 'erro') return { isError: true, content: [text(`Não criei o post. Corrija e chame de novo:\n- ${r.errors.join('\n- ')}${r.next ? '\n\n' + r.next : ''}`)], structuredContent: r };
     if (r.status === 'precisa_texto') return { content: [text(`Artigo lido: ${r.article.titulo} (${r.article.desenho}).\n${r.next}\n\nRascunho:\n${asJson(r.draft)}\n\nFatos do artigo:\n${asJson({ citacao: r.article.citacao, extraido: r.article.extraido, resumo: r.article.resumo })}`)], structuredContent: r };
     const out = [`${r.title} pronto: ${r.summary}`, `Link do app (abre o post desenhado para revisar e exportar): ${r.link}`,
       r.warnings.length ? 'Avisos:\n- ' + r.warnings.join('\n- ') : 'Sem avisos.', r.notes.length ? r.notes.join('\n') : '',
       r.alternatives && r.alternatives.length ? 'Fotos alternativas:\n' + r.alternatives.map((a, i) => `${i + 1}. ${a.credito} · ${a.url}`).join('\n') : '',
-      r.imagens ? 'Artes finais (JPEG 1080, prontas para o Instagram; links válidos por 7 dias):\n' + r.imagens.map((im) => `${im.n}. ${im.jpg}`).join('\n') : '',
       'Legenda:\n' + r.caption, 'Nada foi publicado.'].filter(Boolean);
-    const imgs = final && final.ok ? (final.previews || []).map((p) => ({ type: 'image', data: p.data, mimeType: 'image/jpeg' })) : [];
-    return { content: [text(out.join('\n\n')), ...imgs], structuredContent: r };
+    return { content: [text(out.join('\n\n'))], structuredContent: r };
   });
 
-  if (opts.motor) {
-    server.registerTool('render_post', {
-      title: 'Artes finais do post (imagens)',
-      description: 'Gera as artes FINAIS do post (JPEG 1080 pronto para o Instagram; PNG opcional) no motor de imagens do PC do Victor — o mesmo código e o mesmo resultado do botão Exportar do app — e devolve os links das imagens (válidos por 7 dias) mais prévias. Formatos: carrossel (capa + lâminas), cartao (card único; com "foto" no spec vira post de foto única), texto; formato "story" = 1080×1920 (carrossel/cartão/texto). Para vídeo use render_reels. Aceita o link do app (create_post/editar_post) ou type + spec. Se o motor estiver desligado, devolve o link do app para abrir no navegador. Nada é publicado.',
-      inputSchema: {
-        link: z.string().optional().describe('Link do app (#carrossel?spec=… ou specUrl=…)'),
-        type: z.enum(TYPES).optional(), spec: z.record(z.string(), z.any()).optional(),
-        formato: z.enum(['post', 'story']).optional().describe('post 1080×1350 (padrão) ou story 1080×1920'),
-        png: z.boolean().optional().describe('Também gerar PNG (padrão: só JPEG)'),
-        preview_width: z.number().int().min(160).max(1080).optional().describe('Largura das prévias inline (padrão 480)'),
-      },
-      annotations: { title: 'Artes finais', ...RO, openWorldHint: true },
-    }, async ({ link, type, spec, formato, png, preview_width }) => {
-      let t = type, sp = spec;
-      try {
-        if (link || !sp) { const r = await parsePostLink(link, spec, { store: ctx.store, publicUrl: ctx.publicUrl }); t = t || r.type; sp = r.spec; }
-        if (!t) t = sp.text ? 'texto' : sp.slides && sp.slides.length ? 'carrossel' : 'cartao';
-        if (formato) { sp = Object.assign({}, sp); if (t === 'texto') sp.format = formato; else sp.formato = formato; link = undefined; }
-      } catch (e) { return { isError: true, content: [text('Não consegui ler o post: ' + e.message)] }; }
-      const v = validate(t, sp, { fit: false });
-      if (!v.ok) return { isError: true, content: [text('Spec inválido:\n- ' + v.errors.join('\n- '))] };
-      const fotoAviso = await tirarFotoComPessoa(v.spec, t);
-      const appLink = (fotoAviso.length ? '' : link) || buildLink(t, v.spec, appUrl);
-      const out = await ctx.motor.render(t, v.spec, { formats: png ? ['jpg', 'png'] : ['jpg'], previewWidth: preview_width, maxPreviews: 10 });
-      if (!out.ok) return { content: [text(`Motor de imagens indisponível (${out.message}). Abra o link do app para ver e exportar: ${appLink}`)], structuredContent: { motor: 'offline', link: appLink, motivo: out.code } };
-      const lines = out.imagens.map((im) => `${im.n}. ${(im.info && im.info.tipo) || 'lâmina'} ${im.width}×${im.height} — JPEG: ${im.jpg}${im.png ? ' · PNG: ' + im.png : ''}${im.info && im.info.overflow ? ' · TEXTO VAZANDO' : ''}${im.info && im.info.aviso ? ' · aviso: ' + im.info.aviso : ''}`);
-      return { content: [text(`${out.imagens.length} arte(s) final(is) — ${summarize(t, v.spec)} (motor ${out.cache ? 'cache' : Math.round((out.tempos.total || 0)) + ' ms'}; links válidos por 7 dias):\n${lines.join('\n')}${[...(out.avisos || []), ...fotoAviso].length ? '\nAvisos: ' + [...(out.avisos || []), ...fotoAviso].join('; ') : ''}\nLink do app: ${appLink}\nNada foi publicado.`), ...out.previews.map((p) => ({ type: 'image', data: p.data, mimeType: 'image/jpeg' }))],
-        structuredContent: { type: t, imagens: out.imagens, tempos: out.tempos, app: out.app, avisos: [...(out.avisos || []), ...fotoAviso], expira_em: out.expira_em, cache: !!out.cache, link: appLink } };
-    });
-    server.registerTool('render_reels', {
-      title: 'Reels (vídeo MP4) no motor VivioMed',
-      description: 'Gera um Reels do tema VivioMed: MP4 H.264 1080×1920, 30 fps, com movimento sutil da marca (entrada dos textos, barras crescendo, número contando, foto com leve aproximação e o momento de marca no fecho), mais a capa do Reels em JPEG. Só o motor VivioMed (PC do Victor) desenha vídeo; desligado, devolve um link do app com as cenas como carrossel Story para revisar. Cenas: a 1ª é "capa" (o gancho), depois texto/barras/numero e, por último, "fim" (com a linha de fonte). Números só do artigo; foto com crédito. Nada é publicado.',
-      inputSchema: REELS_INPUT,
-      annotations: { title: 'Reels (vídeo)', ...RO, openWorldHint: true },
-    }, async ({ cenas, handle, preview_width, fundo }) => {
-      const spec = { tema: 'viviomed', handle: handle || '@vivio.med', cenas };
-      if (fundo != null && fundo !== false) spec.fundo = fundo; // fundo de textura padrão (opt-in)
-      const fotoAvisoR = await tirarFotoComPessoa(spec, 'reels');
-      const roteiro = reelsToStoryboard(spec);
-      const vr = validate('carrossel', roteiro, { fit: false });
-      const appLink = buildLink('carrossel', vr.ok ? vr.spec : roteiro, appUrl);
-      const out = await ctx.motor.render('reels', spec, { formats: ['jpg'], previewWidth: preview_width, maxPreviews: 1 });
-      if (!out.ok) {
-        const why = out.code === 'entrada' || out.code === 'reels' ? `O motor recusou o Reels: ${out.message}` : `Motor VivioMed indisponível (${out.message}).`;
-        return { isError: out.code === 'entrada', content: [text(`${why} O vídeo só sai do motor. Roteiro para revisar no app (cenas como carrossel Story): ${appLink}`)], structuredContent: { motor: out.code === 'offline' ? 'offline' : out.code, link: appLink, motivo: out.message } };
-      }
-      const v = out.imagens[0] || {}, inf = v.info || {};
-      const lines = [`Reels pronto — ${inf.duracao_s} s, ${inf.cenas} cenas, ${inf.video || 'MP4'} (motor ${out.cache ? 'cache' : Math.round(out.tempos.total || 0) + ' ms'}; links válidos por 7 dias):`,
-        `Vídeo (MP4): ${v.mp4}`, `Capa do Reels (JPEG): ${v.jpg}`, [...(out.avisos || []), ...fotoAvisoR].length ? 'Avisos: ' + [...(out.avisos || []), ...fotoAvisoR].join('; ') : 'Sem avisos.', `Roteiro no app (Story): ${appLink}`, 'Nada foi publicado.'];
-      return { content: [text(lines.join('\n')), ...out.previews.map((p) => ({ type: 'image', data: p.data, mimeType: 'image/jpeg' }))],
-        structuredContent: { type: 'reels', video: v.mp4, capa: v.jpg, info: inf, tempos: out.tempos, avisos: [...(out.avisos || []), ...fotoAvisoR], expira_em: out.expira_em, cache: !!out.cache, link: appLink } };
-    });
-    server.registerTool('status_motor', {
-      title: 'Status do motor de imagens',
-      description: 'Diz se o motor de imagens (PC do Victor) está ligado, a versão do app que ele usa e se o tema protegido está disponível. Ligado: create_post e render_post devolvem as artes finais; desligado: devolvem o link do app.',
-      inputSchema: {}, annotations: { title: 'Status do motor', ...RO, openWorldHint: false },
-    }, async () => {
-      const all = ctx.motor.statusAll ? await ctx.motor.statusAll() : { viviomed: await ctx.motor.status() };
-      const line = (id, nome, st) => st && st.online ? `${nome}: LIGADO (v${st.versao || '?'}; app ${st.app ? st.app.versao + ' · cópia ' + st.app.copia : '?'}${st.formatos ? '; formatos: ' + st.formatos.join(', ') : ''}).` : `${nome}: desligado — posts desse tema saem como link do app (o navegador desenha).`;
-      const lines = [line('viviomed', 'Motor VivioMed', all.viviomed)]; if (all.pessoal) lines.push(line('pessoal', 'Motor pessoal (WebDiet/Nanquim/@vicmartellacci)', all.pessoal));
-      return { content: [text(lines.join('\n'))], structuredContent: Object.assign({ online: !!(all.viviomed && all.viviomed.online) }, all) };
-    });
-  } else if (opts.renderer) {
+  if (opts.renderer) {
     server.registerTool('render_post', {
       title: 'Prévia em imagem do post',
       description: 'Renderiza o post no servidor (Chromium sem tela, com o mesmo renderizador do app) e devolve as lâminas como imagens para conferir. Carrossel = capa + slides. O PNG final continua sendo exportado no app.',
@@ -327,12 +196,7 @@ export function createServer(opts = {}) {
 
   // ---- enxergar e tocar: post e Instagram direto do MCP ----
   const igBase = () => (ctx.publicUrl || 'https://webdiet-mcp.vmartellacci.workers.dev').replace(/\/$/, '');
-  // v1.8: as rotas /instagram/* exigem a chave do MCP — o próprio servidor manda a dele
-  // No Worker, um fetch para o próprio *.workers.dev volta 404 (subrequest para si mesmo): opts.igFetch chama o
-  // handler do Instagram direto, em processo. Fora do Worker (Node), vale o fetch HTTP normal.
-  const igFetch = (u, init) => (opts.igFetch ? opts.igFetch(u, init) : fetch(u, init));
-  const igHeaders = (extra) => Object.assign({}, extra || {}, opts.igKey ? { Authorization: 'Bearer ' + opts.igKey } : {});
-  const igGet = async (path) => { const r = await igFetch(igBase() + path, { headers: igHeaders() }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; };
+  const igGet = async (path) => { const r = await fetch(igBase() + path); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; };
 
   server.registerTool('ver_post', {
     title: 'Ver um post (ler link ou spec)',
@@ -341,7 +205,7 @@ export function createServer(opts = {}) {
     annotations: { title: 'Ver um post', ...RO, openWorldHint: true },
   }, async ({ link, spec }) => {
     try {
-      const r = await parsePostLink(link, spec, { store: ctx.store, publicUrl: ctx.publicUrl });
+      const r = await parsePostLink(link, spec);
       const type = r.type || (r.spec.text ? 'texto' : r.spec.slides ? 'carrossel' : 'cartao');
       const v = validate(type, r.spec, { fit: false });
       const out = { type, summary: summarize(type, v.spec || r.spec), foto: r.spec.foto || null, credito: r.spec.credito || null, legenda: r.spec.legenda || null, valido: v.ok, erros: v.errors || [], spec: r.spec };
@@ -360,10 +224,9 @@ export function createServer(opts = {}) {
     annotations: { title: 'Editar um post', ...RO, openWorldHint: true },
   }, async ({ link, spec, type, alteracoes }) => {
     try {
-      const r = await parsePostLink(link, spec, { store: ctx.store, publicUrl: ctx.publicUrl });
+      const r = await parsePostLink(link, spec);
       const t = type || r.type || (r.spec.text ? 'texto' : r.spec.slides ? 'carrossel' : 'cartao');
       const novo = patchSpec(r.spec, alteracoes);
-      const fotoAvisoE = await tirarFotoComPessoa(novo, type || r.type);
       const v = validate(t, novo);
       if (!v.ok) return { isError: true, content: [text('Edição inválida:\n- ' + v.errors.join('\n- '))], structuredContent: { errors: v.errors, spec: novo } };
       let url = buildLink(t, v.spec, appUrl), via = 'spec';
@@ -372,17 +235,17 @@ export function createServer(opts = {}) {
         if (h && h.url) { url = buildSpecUrlLink(t, h.url, appUrl); via = 'specUrl/' + h.via; }
       }
       return { content: [text(`Post editado (${t}): ${summarize(t, v.spec)}\nLink novo: ${url}\nNada foi publicado.`)],
-        structuredContent: { type: t, link: url, link_via: via, summary: summarize(t, v.spec), warnings: [...(v.warnings || []), ...fotoAvisoE], spec: v.spec } };
+        structuredContent: { type: t, link: url, link_via: via, summary: summarize(t, v.spec), warnings: v.warnings, spec: v.spec } };
     } catch (e) { return { isError: true, content: [text('Não consegui editar: ' + e.message)] }; }
   });
 
   server.registerTool('instagram_status', {
     title: 'Instagram: status da conexão',
-    description: 'Mostra se a @vivio.med está conectada e se o token pode publicar e apagar (can_publish / missing_permissions). Consulte antes de prometer publicar ou apagar.',
+    description: 'Mostra se a @vivio.med está conectada e se o token pode publicar e comentar (can_publish / can_comment / missing_permissions). Consulte antes de prometer publicar, apagar ou comentar.',
     inputSchema: {}, annotations: { title: 'Instagram: status', ...RO, openWorldHint: true },
   }, async () => {
     try { const j = await igGet('/instagram/status');
-      return { content: [text(j.connected ? `Conectado como @${j.username}. Publicar: ${j.can_publish ? 'sim' : 'NÃO'}${j.missing_permissions && j.missing_permissions.length ? ' — falta: ' + j.missing_permissions.join(', ') : ''}.` : 'Instagram não conectado.')], structuredContent: j };
+      return { content: [text(j.connected ? `Conectado como @${j.username}. Publicar: ${j.can_publish ? 'sim' : 'NÃO'}. Comentar: ${j.can_comment ? 'sim' : 'NÃO'}${j.missing_permissions && j.missing_permissions.length ? ' — falta: ' + j.missing_permissions.join(', ') : ''}.` : 'Instagram não conectado.')], structuredContent: j };
     } catch (e) { return { isError: true, content: [text('Não consegui ler o status: ' + e.message)] }; }
   });
 
@@ -404,11 +267,31 @@ export function createServer(opts = {}) {
     annotations: { title: 'Instagram: apagar post', readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   }, async ({ media_id }) => {
     try {
-      const r = await igFetch(igBase() + '/instagram/delete', { method: 'POST', headers: igHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ media_id }) });
+      const r = await fetch(igBase() + '/instagram/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ media_id }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.deleted) return { isError: true, content: [text('Não apagou: ' + (j.error || ('HTTP ' + r.status)))], structuredContent: j };
       return { content: [text(`Post ${media_id} apagado (30 dias em Excluídos recentes).`)], structuredContent: j };
     } catch (e) { return { isError: true, content: [text('Não consegui apagar: ' + e.message)] }; }
+  });
+
+  server.registerTool('instagram_comentar', {
+    title: 'Instagram: comentar um post',
+    description: 'Comenta em um post (inclusive de terceiro) como a @vivio.med, pela API. SÓ chame depois que o usuário aprovar explicitamente o texto exato do comentário, passando confirmacao: "COMENTAR". Comentário bem humano, reagindo ao conteúdo do post, sem autopromoção e nunca genérico. Precisa da permissão instagram_manage_comments no token; confira com instagram_status (can_comment).',
+    inputSchema: {
+      media_id: z.string().describe('Id do post onde comentar'),
+      texto: z.string().min(1).max(2200).describe('Texto exato do comentário, já aprovado pelo usuário'),
+      confirmacao: z.literal('COMENTAR').describe('Só depois da confirmação explícita do usuário'),
+    },
+    annotations: { title: 'Instagram: comentar post', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  }, async ({ media_id, texto }) => {
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (ctx.mcpKey) headers.Authorization = 'Bearer ' + ctx.mcpKey;
+      const r = await fetch(igBase() + '/instagram/comment', { method: 'POST', headers, body: JSON.stringify({ media_id, message: texto }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.commented) return { isError: true, content: [text('Não comentou: ' + (j.error || ('HTTP ' + r.status)))], structuredContent: j };
+      return { content: [text(`Comentário publicado no post ${media_id} (id ${j.comment_id}).`)], structuredContent: j };
+    } catch (e) { return { isError: true, content: [text('Não consegui comentar: ' + e.message)] }; }
   });
 
   server.registerTool('caption_template', {

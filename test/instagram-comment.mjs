@@ -1,0 +1,147 @@
+// Comentar em post de terceiro como @vivio.med: rota POST /instagram/comment
+// protegida pela chave MCP, permissão instagram_manage_comments conferida
+// antes, erro #10 traduzido com o caminho da correção, token nunca exposto.
+// Roda sem rede (fetch e KV mockados). node test/instagram-comment.mjs
+import assert from 'node:assert';
+import { handleInstagram, IG_KEY, IG_REQUIRED_PERMISSIONS, IG_COMMENT_PERMISSION } from '../src/instagram.js';
+
+let n = 0; const ok = (c, m) => { assert(c, m); n++; };
+const LONG = 'EAAC-TOKEN-LONGO-789012';
+const KEY = 'chave-mcp-de-teste-1234567890';
+const ALL = IG_REQUIRED_PERMISSIONS;
+const SEM_COMENTAR = ALL.filter((p) => p !== IG_COMMENT_PERMISSION);
+
+function mockKv() {
+  const m = new Map();
+  return {
+    map: m,
+    async put(k, v, opts) { m.set(k, { body: v, metadata: (opts && opts.metadata) || null }); },
+    async get(k) { const r = m.get(k); return r ? (typeof r.body === 'string' ? r.body : null) : null; },
+    async getWithMetadata(k) { const r = m.get(k); if (!r) return { value: null, metadata: null }; return { value: r.body, metadata: r.metadata }; },
+    async delete(k) { m.delete(k); },
+  };
+}
+const req = (path, opts) => new Request('https://webdiet-mcp.vmartellacci.workers.dev' + path, opts);
+const env = (kv, extra = {}) => ({ META_APP_ID: '123456789', META_APP_SECRET: 'segredo-do-app', IG_TOKENS: kv, MCP_KEY: KEY, ...extra });
+const tokenRec = () => JSON.stringify({ ig_user_id: '999', username: 'vivio.med', page_id: '111', token: LONG, obtained_at: 1 });
+const commentReq = (body, headers = {}) => req('/instagram/comment', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', ...headers },
+  body: JSON.stringify(body),
+});
+const auth = { Authorization: 'Bearer ' + KEY };
+
+// fetch mock: permissões + POST /{media}/comments (registra a chamada)
+function mockFetch(granted, commentResult) {
+  const calls = [];
+  const fn = async (u, opts = {}) => {
+    const s = String(u);
+    if (s.includes('/me/permissions')) {
+      if (granted === null) return { ok: false, status: 500, json: async () => ({ error: { message: 'boom', code: 1 } }) };
+      return { ok: true, status: 200, json: async () => ({ data: granted.map((p) => ({ permission: p, status: 'granted' })) }) };
+    }
+    if (/\/\d+\/comments$/.test(s) && opts.method === 'POST') {
+      calls.push({ url: s, body: String(opts.body || '') });
+      if (commentResult && commentResult.error) {
+        return { ok: false, status: 400, json: async () => ({ error: commentResult.error }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ id: '18000000000000001' }) };
+    }
+    throw new Error('URL não mockada: ' + s);
+  };
+  fn.calls = calls;
+  return fn;
+}
+
+// (A) sem chave MCP: 401, nunca chama o Graph
+{
+  const kv = mockKv(); await kv.put(IG_KEY, tokenRec());
+  const f = mockFetch(ALL);
+  let r = await handleInstagram(commentReq({ media_id: '18142745440711754', message: 'oi' }), env(kv), f);
+  ok(r.status === 401, 'A1 comentar sem chave: 401');
+  const j = await r.json();
+  ok(j.code === 'unauthorized' && /chave de acesso/i.test(j.error), 'A2 comentar sem chave: erro pt-BR unauthorized');
+  ok(f.calls.length === 0, 'A3 comentar sem chave: Graph não foi chamado');
+  r = await handleInstagram(commentReq({ media_id: '18142745440711754', message: 'oi' }, { Authorization: 'Bearer chave-errada-1234567890' }), env(kv), f);
+  ok(r.status === 401 && f.calls.length === 0, 'A4 comentar com chave errada: 401, Graph não chamado');
+  // sem MCP_KEY configurada no Worker, também recusa (nunca rota aberta)
+  const e2 = env(kv); delete e2.MCP_KEY;
+  r = await handleInstagram(commentReq({ media_id: '18142745440711754', message: 'oi' }, auth), e2, f);
+  ok(r.status === 401 && f.calls.length === 0, 'A5 sem MCP_KEY no Worker: recusa, não fica aberta');
+}
+
+// (B) com chave e permissão: comenta via Graph com message + token, devolve id
+{
+  const kv = mockKv(); await kv.put(IG_KEY, tokenRec());
+  const f = mockFetch(ALL);
+  const r = await handleInstagram(
+    commentReq({ media_id: '18142745440711754', message: 'Essa dúvida aparece toda semana no consultório.' }, auth),
+    env(kv), f);
+  ok(r.status === 200, 'B1 comentar ok: 200');
+  const j = await r.json();
+  ok(j.commented === true && j.comment_id === '18000000000000001' && j.media_id === '18142745440711754',
+    'B2 comentar ok: commented + comment_id + media_id');
+  ok(f.calls.length === 1 && f.calls[0].url.endsWith('/18142745440711754/comments'),
+    'B3 comentar ok: POST /{media_id}/comments');
+  const params = new URLSearchParams(f.calls[0].body);
+  ok(params.get('message') === 'Essa dúvida aparece toda semana no consultório.' && params.get('access_token') === LONG,
+    'B4 comentar ok: message e access_token no corpo');
+  ok(!JSON.stringify(j).includes(LONG) && !JSON.stringify(j).includes(KEY), 'B5 comentar ok: resposta nunca expõe token nem chave');
+  // X-MCP-Key também serve
+  const r2 = await handleInstagram(commentReq({ media_id: '123', message: 'oi' }, { 'X-MCP-Key': KEY }), env(kv), mockFetch(ALL));
+  ok(r2.status === 200, 'B6 comentar com X-MCP-Key: 200');
+}
+
+// (C) sem instagram_manage_comments: 403 antes de chamar o Graph, com o caminho
+{
+  const kv = mockKv(); await kv.put(IG_KEY, tokenRec());
+  const f = mockFetch(SEM_COMENTAR);
+  const r = await handleInstagram(commentReq({ media_id: '123', message: 'oi' }, auth), env(kv), f);
+  ok(r.status === 403, 'C1 comentar sem permissão: 403');
+  const j = await r.json();
+  ok(/instagram_manage_comments/.test(j.error) && /Configurações/.test(j.error) && /conecte o Instagram de novo/i.test(j.error),
+    'C2 comentar sem permissão: erro nomeia a permissão e o caminho (configuração + reconectar)');
+  ok(Array.isArray(j.missing_permissions) && j.missing_permissions.includes('instagram_manage_comments'),
+    'C3 comentar sem permissão: missing_permissions nomeia a que falta');
+  ok(f.calls.length === 0, 'C4 comentar sem permissão: Graph de comentários não foi chamado');
+}
+
+// (D) erro #10 do Graph na chamada: vira 403 com o mesmo caminho
+{
+  const kv = mockKv(); await kv.put(IG_KEY, tokenRec());
+  const f = mockFetch(ALL, { error: { message: 'Requires instagram_manage_comments permission', code: 10 } });
+  const r = await handleInstagram(commentReq({ media_id: '123', message: 'oi' }, auth), env(kv), f);
+  ok(r.status === 403, 'D1 comentar erro #10: 403');
+  const j = await r.json();
+  ok(/instagram_manage_comments/.test(j.error) && /conecte o Instagram de novo/i.test(j.error),
+    'D2 comentar erro #10: traduzido com o caminho da correção');
+}
+
+// (E) validação e desconectado
+{
+  const kv = mockKv(); await kv.put(IG_KEY, tokenRec());
+  let r = await handleInstagram(commentReq({ media_id: 'abc', message: 'oi' }, auth), env(kv), mockFetch(ALL));
+  ok(r.status === 400, 'E1 media_id inválido: 400');
+  r = await handleInstagram(commentReq({ media_id: '123', message: '   ' }, auth), env(kv), mockFetch(ALL));
+  ok(r.status === 400, 'E2 comentário vazio: 400');
+  r = await handleInstagram(commentReq({ media_id: '123', message: 'x'.repeat(2201) }, auth), env(kv), mockFetch(ALL));
+  ok(r.status === 400, 'E3 comentário longo demais: 400');
+  const kv2 = mockKv();
+  r = await handleInstagram(commentReq({ media_id: '123', message: 'oi' }, auth), env(kv2), mockFetch(ALL));
+  ok(r.status === 400 && /não conectado/i.test((await r.json()).error), 'E4 sem conexão: 400 pt-BR');
+}
+
+// (F) status: can_comment reflete a permissão real
+{
+  const kv = mockKv(); await kv.put(IG_KEY, tokenRec());
+  let j = await (await handleInstagram(req('/instagram/status'), env(kv), mockFetch(SEM_COMENTAR))).json();
+  ok(j.can_comment === false && j.missing_permissions.includes('instagram_manage_comments'),
+    'F1 status sem comentar: can_comment false, missing nomeia');
+  j = await (await handleInstagram(req('/instagram/status'), env(kv), mockFetch(ALL))).json();
+  ok(j.can_comment === true && j.can_publish === true && j.missing_permissions.length === 0,
+    'F2 status com tudo: can_comment e can_publish true');
+  j = await (await handleInstagram(req('/instagram/status'), env(kv), mockFetch(null))).json();
+  ok(j.connected === true && j.can_comment === null, 'F3 status sem conseguir conferir: can_comment null');
+}
+
+console.log('instagram-comment: ' + n + ' checks ok');

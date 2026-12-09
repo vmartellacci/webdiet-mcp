@@ -18,7 +18,7 @@ const appUrl = process.env.APP_URL || undefined;
 const renderer = !process.env.WEBDIET_NO_RENDER && findChrome() ? makeRenderer({ appUrl }) : null;
 const PUBLIC_URL = process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || (process.env.FLY_APP_NAME ? `https://${process.env.FLY_APP_NAME}.fly.dev` : '');
 const store = await diskStore(process.env.SPEC_DIR || new URL('../data/specs', import.meta.url).pathname);
-const make = () => createServer({ appUrl, renderer, store, publicUrl: PUBLIC_URL, githubToken: process.env.GITHUB_TOKEN, linkMax: +process.env.LINK_MAX || undefined, igKey: process.env.MCP_KEY || process.env.WEBDIET_MCP_KEY, photoKeys: { pexels: process.env.PEXELS_API_KEY, unsplash: process.env.UNSPLASH_ACCESS_KEY, pixabay: process.env.PIXABAY_API_KEY } });
+const make = () => createServer({ appUrl, renderer, store, publicUrl: PUBLIC_URL, githubToken: process.env.GITHUB_TOKEN, linkMax: +process.env.LINK_MAX || undefined, photoKeys: { pexels: process.env.PEXELS_API_KEY, unsplash: process.env.UNSPLASH_ACCESS_KEY, pixabay: process.env.PIXABAY_API_KEY }, mcpKey: process.env.MCP_KEY });
 
 const app = express();
 app.disable('x-powered-by');
