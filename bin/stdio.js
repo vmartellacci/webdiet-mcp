@@ -12,7 +12,7 @@ const appUrl = process.env.APP_URL || undefined;
 const renderer = !process.env.WEBDIET_NO_RENDER && findChrome() ? makeRenderer({ appUrl }) : null;
 let store = null;
 try { store = await diskStore(process.env.SPEC_DIR || new URL('../data/specs', import.meta.url).pathname); } catch { store = null; }
-const server = createServer({ appUrl, renderer, store, githubToken: process.env.GITHUB_TOKEN, linkMax: +process.env.LINK_MAX || undefined, photoKeys: { pexels: process.env.PEXELS_API_KEY, unsplash: process.env.UNSPLASH_ACCESS_KEY, pixabay: process.env.PIXABAY_API_KEY }, mcpKey: process.env.MCP_KEY });
+const server = createServer({ appUrl, renderer, store, githubToken: process.env.GITHUB_TOKEN, linkMax: +process.env.LINK_MAX || undefined, igKey: process.env.MCP_KEY || process.env.WEBDIET_MCP_KEY, photoKeys: { pexels: process.env.PEXELS_API_KEY, unsplash: process.env.UNSPLASH_ACCESS_KEY, pixabay: process.env.PIXABAY_API_KEY } });
 await server.connect(new StdioServerTransport());
 console.error(`webdiet-mcp (stdio) pronto · prévia em imagem: ${renderer ? 'ligada' : 'desligada (sem Chrome)'}`);
 const bye = async () => { await closeRenderer(); process.exit(0); };

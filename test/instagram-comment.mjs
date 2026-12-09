@@ -87,9 +87,9 @@ function mockFetch(granted, commentResult) {
   ok(params.get('message') === 'Essa dúvida aparece toda semana no consultório.' && params.get('access_token') === LONG,
     'B4 comentar ok: message e access_token no corpo');
   ok(!JSON.stringify(j).includes(LONG) && !JSON.stringify(j).includes(KEY), 'B5 comentar ok: resposta nunca expõe token nem chave');
-  // X-MCP-Key também serve
-  const r2 = await handleInstagram(commentReq({ media_id: '123', message: 'oi' }, { 'X-MCP-Key': KEY }), env(kv), mockFetch(ALL));
-  ok(r2.status === 200, 'B6 comentar com X-MCP-Key: 200');
+  // status também exige a chave (trava global das rotas /instagram/*)
+  const r2 = await handleInstagram(req('/instagram/status'), env(kv), mockFetch(ALL));
+  ok(r2.status === 401, 'B6 status sem chave: 401');
 }
 
 // (C) sem instagram_manage_comments: 403 antes de chamar o Graph, com o caminho
@@ -134,13 +134,13 @@ function mockFetch(granted, commentResult) {
 // (F) status: can_comment reflete a permissão real
 {
   const kv = mockKv(); await kv.put(IG_KEY, tokenRec());
-  let j = await (await handleInstagram(req('/instagram/status'), env(kv), mockFetch(SEM_COMENTAR))).json();
+  let j = await (await handleInstagram(req('/instagram/status', { headers: auth }), env(kv), mockFetch(SEM_COMENTAR))).json();
   ok(j.can_comment === false && j.missing_permissions.includes('instagram_manage_comments'),
     'F1 status sem comentar: can_comment false, missing nomeia');
-  j = await (await handleInstagram(req('/instagram/status'), env(kv), mockFetch(ALL))).json();
+  j = await (await handleInstagram(req('/instagram/status', { headers: auth }), env(kv), mockFetch(ALL))).json();
   ok(j.can_comment === true && j.can_publish === true && j.missing_permissions.length === 0,
     'F2 status com tudo: can_comment e can_publish true');
-  j = await (await handleInstagram(req('/instagram/status'), env(kv), mockFetch(null))).json();
+  j = await (await handleInstagram(req('/instagram/status', { headers: auth }), env(kv), mockFetch(null))).json();
   ok(j.connected === true && j.can_comment === null, 'F3 status sem conseguir conferir: can_comment null');
 }
 

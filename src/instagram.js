@@ -33,7 +33,75 @@ const page = (title, body) => new Response(
   '<body><h1>' + esc(title) + '</h1>' + body + '</body></html>',
   { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 const errPage = (title, body, status = 400) => { const r = page(title, body); return new Response(r.body, { status, headers: r.headers }); };
-const corsJson = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } });
+// v1.8 (segurança): CORS só para o app oficial — o navegador de qualquer outro site não lê as respostas.
+export const IG_ALLOWED_ORIGIN = 'https://vmartellacci.github.io';
+export const IG_CORS = {
+  'Access-Control-Allow-Origin': IG_ALLOWED_ORIGIN,
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Max-Age': '600',
+  Vary: 'Origin',
+};
+const corsJson = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, IG_CORS) });
+// comparação em tempo constante (não vaza o tamanho do prefixo certo)
+function safeEq(a, b) { a = String(a || ''); b = String(b || ''); if (!a || !b || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
+/** v1.8: as rotas do Instagram exigem a MESMA chave do MCP (Authorization: Bearer <chave>).
+ *  Sem MCP_KEY no servidor, falha FECHADO (nada de publicar/apagar/conectar aberto ao mundo).
+ *  Públicas só: /instagram/callback (protegida pelo state de uso único, que só nasce com a chave)
+ *  e /instagram/media/<id> (o Graph API precisa ler a imagem pela URL). */
+export function igAuthorized(request, env) {
+  if (!env || !env.MCP_KEY) return false;
+  const m = (request.headers.get('authorization') || '').match(/^Bearer\s+(\S+)\s*$/i);
+  return !!m && safeEq(m[1], env.MCP_KEY);
+}
+export const IG_PUBLIC_PATH = (p) => p === '/instagram/callback' || /^\/instagram\/media\/[A-Za-z0-9_-]+$/.test(p);
+// v1.8: limite de publicar/apagar (contador por hora no KV, para a conta inteira — são 3 pessoas)
+export const IG_LIMITS = { publish: { max: 10, win: 3600 }, delete: { max: 20, win: 3600 }, comment: { max: 20, win: 3600 } };
+export async function igRateLimit(kv, name, now = Date.now()) {
+  const L = IG_LIMITS[name]; if (!kv || !L) return { ok: true };
+  const bucket = Math.floor(now / 1000 / L.win), k = 'instagram:rl:' + name + ':' + bucket;
+  let n = 0; try { n = parseInt((await kv.get(k)) || '0', 10) || 0; } catch (e) {}
+  if (n >= L.max) return { ok: false, retry: (bucket + 1) * L.win - Math.floor(now / 1000), max: L.max };
+  try { await kv.put(k, String(n + 1), { expirationTtl: L.win * 2 }); } catch (e) {}
+  return { ok: true, n: n + 1, max: L.max };
+}
+// v1.8: token do Instagram (Facebook Login) dura ~60 dias. Renovação diária pelo cron do Worker
+// (fb_exchange_token com o token longo atual) + validade lida no debug_token; o status avisa quando faltar pouco.
+export const IG_WARN_DAYS = 10;
+export async function tokenInfo(fetchImpl, env, token) {
+  if (!env.META_APP_ID || !env.META_APP_SECRET || !token) return null;
+  try {
+    const j = await graphJson(fetchImpl, '/debug_token', { input_token: token, access_token: env.META_APP_ID + '|' + env.META_APP_SECRET });
+    const d = (j && j.data) || {};
+    return { valid: d.is_valid !== false, expires_at: typeof d.expires_at === 'number' ? d.expires_at * 1000 : null };
+  } catch (e) { return null; }
+}
+export function tokenHealth(rec, now = Date.now()) {
+  const exp = rec && rec.expires_at;
+  if (rec && rec.token_invalid) return { days_left: 0, warning: 'O acesso ao Instagram venceu ou foi revogado. Toque em Reconectar Instagram.' };
+  if (!exp) return { days_left: null, warning: null }; // 0/null = sem validade conhecida (ou não expira)
+  const days = Math.floor((exp - now) / 86400000);
+  if (days < 0) return { days_left: days, warning: 'O acesso ao Instagram venceu. Toque em Reconectar Instagram.' };
+  if (days <= IG_WARN_DAYS) return { days_left: days, warning: 'O acesso ao Instagram vence em ' + days + ' dia(s) e a renovação automática não conseguiu estender. Toque em Reconectar Instagram.' };
+  return { days_left: days, warning: null };
+}
+/** Renova o token longo (cron diário). Nunca apaga a conexão: se falhar, só registra e o status avisa. */
+export async function refreshInstagramToken(env, fetchImpl = fetch, now = Date.now()) {
+  const kv = env.IG_TOKENS; if (!kv) return { ok: false, motivo: 'sem KV' };
+  let rec = null; try { rec = JSON.parse((await kv.get(IG_KEY)) || 'null'); } catch (e) {}
+  if (!rec || !rec.token) return { ok: false, motivo: 'não conectado' };
+  let refreshed = false;
+  try {
+    const j = await graphJson(fetchImpl, '/oauth/access_token', { grant_type: 'fb_exchange_token', client_id: env.META_APP_ID, client_secret: env.META_APP_SECRET, fb_exchange_token: rec.token });
+    if (j && j.access_token) { rec.token = j.access_token; rec.refreshed_at = now; refreshed = true; if (typeof j.expires_in === 'number') rec.expires_at = now + j.expires_in * 1000; }
+  } catch (e) { rec.refresh_error_at = now; }
+  const info = await tokenInfo(fetchImpl, env, rec.token);
+  if (info) { if (info.expires_at !== null) rec.expires_at = info.expires_at || 0; rec.token_invalid = info.valid === false; }
+  rec.checked_at = now;
+  await kv.put(IG_KEY, JSON.stringify(rec));
+  return { ok: true, refreshed, health: tokenHealth(rec, now) };
+}
+const NOKEY_MSG = 'Falta a chave de acesso. Abra neste aparelho o link de convite do WebDiet (o mesmo do MCP) e tente de novo.';
 
 export function connectUrl({ appId, redirectUri, state, configId }) {
   // Com configuração do Login do Facebook para Empresas, o diálogo usa
@@ -87,17 +155,6 @@ async function graphDelete(fetchImpl, path, params) {
   return j || {};
 }
 
-// Comparação em tempo constante (mesmo padrão do Worker para a chave MCP).
-function safeEq(a, b) { if (!a || !b || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
-// Rota que escreve em nome da conta fora do app (comentar em post de terceiro)
-// exige a chave MCP: Authorization: Bearer <chave> ou X-MCP-Key. Sem chave
-// configurada no Worker, recusa — nunca fica aberta.
-function hasMcpKey(request, env) {
-  if (!env.MCP_KEY) return false;
-  const bearer = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
-  return safeEq(bearer, env.MCP_KEY) || safeEq(request.headers.get('x-mcp-key') || '', env.MCP_KEY);
-}
-
 export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl) {
   const wait = sleepImpl || ((ms) => new Promise((r) => setTimeout(r, ms)));
   const url = new URL(request.url);
@@ -105,20 +162,35 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
   const kv = env.IG_TOKENS || null;
   const origin = url.origin;
   const redirectUri = origin + '/instagram/callback';
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: IG_CORS });
+  if (!IG_PUBLIC_PATH(url.pathname) && !igAuthorized(request, env)) {
+    if (url.pathname === '/instagram/connect' && (request.method === 'GET' || request.method === 'POST')) {
+    const asJson = request.method === 'POST'; // o app chama com POST + Bearer e abre a URL devolvida (link solto não carrega a chave)
+      return errPage('Instagram da VivioMed — abra pelo app',
+        '<p>Por segurança, a conexão do Instagram só começa pelo app WebDiet posts, no aparelho que já tem o convite.</p>' +
+        '<p>Abra o app → <b>Conectar Instagram</b> → toque em <b>Conectar Instagram</b>.</p>', 401);
+    }
+    return corsJson({ error: NOKEY_MSG, code: 'unauthorized' }, 401);
+  }
 
-  if (url.pathname === '/instagram/connect' && request.method === 'GET') {
+  if (url.pathname === '/instagram/connect' && (request.method === 'GET' || request.method === 'POST')) {
+    const asJson = request.method === 'POST'; // o app chama com POST + Bearer e abre a URL devolvida (link solto não carrega a chave)
     if (!env.META_APP_ID) {
+      if (asJson) return corsJson({ error: 'Instagram ainda não configurado no servidor (falta META_APP_ID).' }, 503);
       return page('Instagram da VivioMed — falta configurar',
         '<p>Para ligar o Instagram, primeiro é preciso criar o Meta App e configurar o App ID no servidor.</p>' +
         '<p>Quem cuida do servidor: preencha <code>META_APP_ID</code> no Worker (variável no wrangler.toml) e o segredo com <code>wrangler secret put META_APP_SECRET</code>.</p>');
     }
     if (!kv) {
+      if (asJson) return corsJson({ error: 'Servidor sem armazenamento da conexão do Instagram (KV).' }, 500);
       return errPage('Instagram da VivioMed — servidor incompleto',
         '<p>O servidor ainda não tem o armazenamento (KV) da conexão do Instagram. Fale com quem cuida do servidor.</p>', 500);
     }
     const state = crypto.randomUUID();
     await kv.put(IG_STATE_PREFIX + state, '1', { expirationTtl: IG_STATE_TTL });
-    return new Response(null, { status: 302, headers: { Location: connectUrl({ appId: env.META_APP_ID, redirectUri, state, configId: env.META_CONFIG_ID }) } });
+    const dialog = connectUrl({ appId: env.META_APP_ID, redirectUri, state, configId: env.META_CONFIG_ID });
+    if (asJson) return corsJson({ url: dialog, expires_in: IG_STATE_TTL });
+    return new Response(null, { status: 302, headers: { Location: dialog } });
   }
 
   if (url.pathname === '/instagram/callback' && request.method === 'GET') {
@@ -155,13 +227,14 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
         const missing = missingPermissions(granted);
         const rec = { ig_user_id: igId, username: ig.username || '', page_id: pg.id, token: longToken, obtained_at: Date.now() };
         if (Array.isArray(granted)) rec.permissions = granted;
+        if (typeof long.expires_in === 'number') rec.expires_at = Date.now() + long.expires_in * 1000;
+        { const ti = await tokenInfo(fetchImpl, env, longToken); if (ti && ti.expires_at !== null) rec.expires_at = ti.expires_at || 0; }
         await kv.put(IG_KEY, JSON.stringify(rec));
         if (missing && missing.length) {
-          const semPublicar = missing.includes(IG_PUBLISH_PERMISSION);
-          return page('Instagram da VivioMed conectado, mas falta permissão',
-            '<p>O Instagram da VivioMed foi conectado como <b>@' + esc(rec.username) + '</b>, mas ainda ' + (semPublicar ? 'está <b>sem permissão de publicar</b> por ele.' : 'falta permissão para comentar por ele.') + '</p>' +
+          return page('Instagram da VivioMed conectado, mas sem permissão de publicar',
+            '<p>O Instagram da VivioMed foi conectado como <b>@' + esc(rec.username) + '</b>, mas ainda <b>não dá para publicar</b> por ele.</p>' +
             '<p>' + esc(missingPublishText(missing)) + '</p>' +
-            '<p><a href="' + esc(origin) + '/instagram/connect">Conectar de novo</a> (depois de salvar a permissão na configuração).</p>');
+            '<p>Depois de salvar a permissão na configuração, volte ao app e toque em <b>Reconectar Instagram</b>.</p>');
         }
         return page('Instagram da VivioMed conectado ✓',
           '<p>O Instagram da VivioMed foi conectado como <b>@' + esc(rec.username) + '</b>.</p>' +
@@ -199,8 +272,10 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
       // Conectado sem instagram_content_publish lê o feed, mas não publica.
       const granted = rec.token ? await grantedPermissions(fetchImpl, rec.token) : null;
       const missing = missingPermissions(granted);
+      const health = tokenHealth(rec);
       return corsJson({
         connected: true, username: rec.username || '', ig_user_id: rec.ig_user_id,
+        token_days_left: health.days_left, token_warning: health.warning,
         can_publish: Array.isArray(granted) ? granted.includes(IG_PUBLISH_PERMISSION) : null,
         can_comment: Array.isArray(granted) ? granted.includes(IG_COMMENT_PERMISSION) : null,
         missing_permissions: missing || [],
@@ -247,6 +322,7 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
     const files = fd.getAll('images').filter((f) => f && typeof f.arrayBuffer === 'function' && f.size > 0);
     if (!files.length) return corsJson({ error: 'Nenhuma imagem para publicar. Gere o post primeiro.' }, 400);
     if (files.length > 10) return corsJson({ error: 'O Instagram aceita no máximo 10 imagens por carrossel.' }, 400);
+    { const rl = await igRateLimit(kv, 'publish'); if (!rl.ok) return corsJson({ error: 'Limite de ' + rl.max + ' publicações por hora atingido (proteção da conta). Tente de novo em ' + Math.ceil(rl.retry / 60) + ' min.' }, 429); }
     // Pré-voo: sem a permissão de publicar, nem guarda imagem nem chama o
     // Graph de mídia — devolve o motivo e o caminho, em vez do erro #10 cru.
     const granted = await grantedPermissions(fetchImpl, rec.token);
@@ -255,13 +331,12 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
       return corsJson({ error: 'Não foi possível publicar: ' + missingPublishText(missing), missing_permissions: missing }, 403);
     }
     try {
-      // Em paralelo, preservando a ordem: guardar 7 telas uma a uma somava
-      // segundos antes mesmo de o Instagram entrar na história.
-      const urls = await Promise.all(files.map(async (f) => {
+      const urls = [];
+      for (const f of files) {
         const id = crypto.randomUUID();
         await kv.put(IG_MEDIA_PREFIX + id, await f.arrayBuffer(), { expirationTtl: 60 * 60 * 24 * 180, metadata: { contentType: f.type || 'image/png' } });
-        return origin + '/instagram/media/' + id;
-      }));
+        urls.push(origin + '/instagram/media/' + id);
+      }
       const token = rec.token, ig = rec.ig_user_id;
       // Criar container pode falhar nos primeiros segundos (a imagem acabou de
       // entrar no KV e ainda não propagou para a região que o Graph lê):
@@ -283,23 +358,20 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
         throw lastErr;
       }
       async function waitFinished(containerId) {
-        for (let i = 0; i < 30; i++) {
+        for (let i = 0; i < 15; i++) {
           const s = await graphJson(fetchImpl, '/' + containerId, { fields: 'status_code', access_token: token });
           if (s.status_code === 'FINISHED') return;
           if (s.status_code === 'ERROR' || s.status_code === 'EXPIRED') throw new Error('container ' + s.status_code);
-          await wait(1000);
+          await wait(2000);
         }
       }
       let creationId;
       if (urls.length === 1) {
         creationId = await createContainer({ image_url: urls[0], caption, media_type: 'IMAGE' });
       } else {
-        // Filhos em paralelo (ordem preservada pelo Promise.all): em fila,
-        // 7 telas × criar + esperar estourava o tempo da tela e o post saía
-        // sem a resposta voltar — o botão ficava em "Publicando…".
-        const children = await Promise.all(urls.map((u) =>
-          createContainer({ image_url: u, media_type: 'IMAGE', is_carousel_item: 'true' })));
-        await Promise.all(children.map(waitFinished));
+        const children = [];
+        for (const u of urls) children.push(await createContainer({ image_url: u, media_type: 'IMAGE', is_carousel_item: 'true' }));
+        for (const child of children) await waitFinished(child);
         creationId = await createContainer({ media_type: 'CAROUSEL', children: children.join(','), caption });
       }
       await waitFinished(creationId);
@@ -332,6 +404,7 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
     let body = null; try { body = await request.json(); } catch (e) {}
     const mediaId = body && typeof body.media_id === 'string' ? body.media_id.trim() : '';
     if (!/^\d+$/.test(mediaId)) return corsJson({ error: 'Não sei qual post apagar. Atualize a aba Instagram e tente de novo.' }, 400);
+    { const rl = await igRateLimit(kv, 'delete'); if (!rl.ok) return corsJson({ error: 'Limite de ' + rl.max + ' exclusões por hora atingido (proteção da conta). Tente de novo em ' + Math.ceil(rl.retry / 60) + ' min.' }, 429); }
     const granted = await grantedPermissions(fetchImpl, rec.token);
     const missing = missingPermissions(granted);
     if (missing && missing.includes(IG_DELETE_PERMISSION)) {
@@ -339,10 +412,14 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
     }
     try {
       // Só apaga post da própria conta conectada, nunca de outra.
-      const owner = await graphJson(fetchImpl, '/' + mediaId, { fields: 'owner', access_token: rec.token });
-      const ownerId = owner && owner.owner && owner.owner.id;
-      if (ownerId && String(ownerId) !== String(rec.ig_user_id)) {
-        return corsJson({ error: 'Esse post não é da conta conectada (@' + (rec.username || '') + '), então não apaguei nada.' }, 403);
+      // v1.8: só apaga quando o Graph CONFIRMA que o post é da conta ligada (owner.id ou username);
+      // se não der para confirmar, não apaga.
+      const owner = await graphJson(fetchImpl, '/' + mediaId, { fields: 'owner,username', access_token: rec.token });
+      const ownerId = owner && owner.owner && owner.owner.id ? String(owner.owner.id) : '';
+      const ownerUser = owner && owner.username ? String(owner.username).toLowerCase() : '';
+      const mine = (ownerId && ownerId === String(rec.ig_user_id)) || (!ownerId && ownerUser && rec.username && ownerUser === String(rec.username).toLowerCase());
+      if (!mine) {
+        return corsJson({ error: (ownerId || ownerUser) ? 'Esse post não é da conta conectada (@' + (rec.username || '') + '), então não apaguei nada.' : 'Não consegui confirmar que esse post é da @' + (rec.username || '') + ', então não apaguei nada.' }, 403);
       }
       const del = await graphDelete(fetchImpl, '/' + mediaId, { access_token: rec.token });
       if (del.success !== true && !del.id) throw new Error('sem confirmação de exclusão');
@@ -359,11 +436,9 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
 
   if (url.pathname === '/instagram/comment' && request.method === 'POST') {
     // Comentar em post de terceiro como a conta conectada (só com confirmação
-    // explícita do Victor via ferramenta MCP). POST /{media_id}/comments no
-    // Graph exige instagram_manage_comments. Protegida pela chave MCP.
-    if (!hasMcpKey(request, env)) {
-      return corsJson({ error: 'Falta a chave de acesso do MCP para comentar. Chame pela ferramenta instagram_comentar.', code: 'unauthorized' }, 401);
-    }
+    // explícita do Victor via ferramenta MCP instagram_comentar). A chave MCP
+    // já foi exigida na trava global acima. POST /{media_id}/comments no
+    // Graph exige instagram_manage_comments.
     if (!kv) return corsJson({ error: 'O servidor ainda não está configurado para o Instagram. Fale com quem cuida do servidor.' }, 500);
     const raw = await kv.get(IG_KEY);
     let rec = null; try { rec = raw && JSON.parse(raw); } catch (e) {}
@@ -374,6 +449,7 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
     if (!/^\d+$/.test(mediaId)) return corsJson({ error: 'Não sei em qual post comentar. Confira o media_id e tente de novo.' }, 400);
     if (!message) return corsJson({ error: 'O comentário está vazio. Escreva o texto antes de mandar.' }, 400);
     if (message.length > 2200) return corsJson({ error: 'O comentário está longo demais para o Instagram. Encurte e tente de novo.' }, 400);
+    { const rl = await igRateLimit(kv, 'comment'); if (!rl.ok) return corsJson({ error: 'Limite de ' + rl.max + ' comentários por hora atingido (proteção da conta). Tente de novo em ' + Math.ceil(rl.retry / 60) + ' min.' }, 429); }
     const granted = await grantedPermissions(fetchImpl, rec.token);
     const missing = missingPermissions(granted);
     if (missing && missing.includes(IG_COMMENT_PERMISSION)) {
