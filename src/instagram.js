@@ -46,15 +46,17 @@ const corsJson = (o, status = 200) => new Response(JSON.stringify(o), { status, 
 // comparação em tempo constante (não vaza o tamanho do prefixo certo)
 function safeEq(a, b) { a = String(a || ''); b = String(b || ''); if (!a || !b || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
 /** v1.8: as rotas do Instagram exigem a MESMA chave do MCP (Authorization: Bearer <chave>).
- *  Sem MCP_KEY no servidor, falha FECHADO (nada de publicar/apagar/conectar aberto ao mundo).
- *  Públicas só: /instagram/callback (protegida pelo state de uso único, que só nasce com a chave)
- *  e /instagram/media/<id> (o Graph API precisa ler a imagem pela URL). */
+ *  Sem MCP_KEY no servidor, falha FECHADO (nada de publicar/apagar aberto ao mundo).
+ *  Públicas: /instagram/connect e /instagram/callback — é o fluxo OAuth: o link de
+ *  reconectar não carrega a chave, e quem protege é o state aleatório em KV com
+ *  TTL de 10 min, de uso único, conferido no callback antes de qualquer troca de token.
+ *  E /instagram/media/<id> (o Graph API precisa ler a imagem pela URL). */
 export function igAuthorized(request, env) {
   if (!env || !env.MCP_KEY) return false;
   const m = (request.headers.get('authorization') || '').match(/^Bearer\s+(\S+)\s*$/i);
   return !!m && safeEq(m[1], env.MCP_KEY);
 }
-export const IG_PUBLIC_PATH = (p) => p === '/instagram/callback' || /^\/instagram\/media\/[A-Za-z0-9_-]+$/.test(p);
+export const IG_PUBLIC_PATH = (p) => p === '/instagram/connect' || p === '/instagram/callback' || /^\/instagram\/media\/[A-Za-z0-9_-]+$/.test(p);
 // v1.8: limite de publicar/apagar (contador por hora no KV, para a conta inteira — são 3 pessoas)
 export const IG_LIMITS = { publish: { max: 10, win: 3600 }, delete: { max: 20, win: 3600 }, comment: { max: 20, win: 3600 } };
 export async function igRateLimit(kv, name, now = Date.now()) {
@@ -164,12 +166,6 @@ export async function handleInstagram(request, env, fetchImpl = fetch, sleepImpl
   const redirectUri = origin + '/instagram/callback';
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: IG_CORS });
   if (!IG_PUBLIC_PATH(url.pathname) && !igAuthorized(request, env)) {
-    if (url.pathname === '/instagram/connect' && (request.method === 'GET' || request.method === 'POST')) {
-    const asJson = request.method === 'POST'; // o app chama com POST + Bearer e abre a URL devolvida (link solto não carrega a chave)
-      return errPage('Instagram da VivioMed — abra pelo app',
-        '<p>Por segurança, a conexão do Instagram só começa pelo app WebDiet posts, no aparelho que já tem o convite.</p>' +
-        '<p>Abra o app → <b>Conectar Instagram</b> → toque em <b>Conectar Instagram</b>.</p>', 401);
-    }
     return corsJson({ error: NOKEY_MSG, code: 'unauthorized' }, 401);
   }
 

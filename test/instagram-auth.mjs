@@ -1,6 +1,7 @@
 // v1.8 (segurança): /instagram/* exige a chave do MCP (Authorization: Bearer).
-// Sem chave ou com chave errada: publish, delete, connect, status e feed → 401, sem tocar no KV nem no Graph.
-// Públicas: /instagram/callback (state de uso único, que só nasce com a chave) e /instagram/media/<id>.
+// Sem chave ou com chave errada: publish, delete, comment, status e feed → 401, sem tocar no KV nem no Graph.
+// Públicas: /instagram/connect e /instagram/callback (fluxo OAuth; quem protege é o
+// state aleatório em KV com TTL, de uso único) e /instagram/media/<id>.
 // CORS só do app oficial. Sem MCP_KEY no servidor: falha FECHADO. node test/instagram-auth.mjs
 import assert from 'node:assert';
 import { handleInstagram, IG_KEY, IG_ALLOWED_ORIGIN } from '../src/instagram.js';
@@ -17,8 +18,7 @@ const fd = () => { const f = new FormData(); f.append('images', new File([new Ui
 const routes = [
   ['POST', '/instagram/publish', () => fd()],
   ['POST', '/instagram/delete', () => JSON.stringify({ media_id: '123' })],
-  ['POST', '/instagram/connect', () => null],
-  ['GET', '/instagram/connect', () => null],
+  ['POST', '/instagram/comment', () => JSON.stringify({ media_id: '123', texto: 'oi' })],
   ['GET', '/instagram/status', () => null],
   ['GET', '/instagram/feed', () => null],
 ];
@@ -41,9 +41,19 @@ for (const [label, headers] of [['sem chave', {}], ['chave errada', { Authorizat
   ok(/^https:\/\/www\.facebook\.com\/v21\.0\/dialog\/oauth\?/.test(j.url), 'com chave: devolve a URL do diálogo OAuth');
   const st = new URL(j.url).searchParams.get('state'); ok(st && (await kv.get('instagram:state:' + st)) !== null, 'com chave: state anti-CSRF guardado');
   ok(r.headers.get('Access-Control-Allow-Origin') === IG_ALLOWED_ORIGIN, 'CORS: só https://vmartellacci.github.io'); }
-// callback sem state emitido pela chave: não troca a conta
+// connect sem chave: público (link de reconectar não carrega a chave) — 302 pro diálogo, state em KV
+{ const kv = mockKv(); graphCalls = 0;
+  const r = await handleInstagram(new Request(BASE + '/instagram/connect'), env(kv), graph);
+  ok(r.status === 302, 'sem chave: GET connect → 302 (veio ' + r.status + ')');
+  const loc = r.headers.get('Location') || '';
+  ok(loc.startsWith('https://www.facebook.com/v21.0/dialog/oauth?'), 'sem chave: connect redireciona pro diálogo OAuth');
+  const st = new URL(loc).searchParams.get('state');
+  ok(st && (await kv.get('instagram:state:' + st)) !== null, 'sem chave: state anti-CSRF guardado em KV');
+  ok(graphCalls === 0, 'sem chave: connect não chama o Graph'); }
+// callback sem chave: não é 401 por falta de chave; state forjado → 400, conta intacta
 { const kv = mockKv(); await kv.put(IG_KEY, REC); graphCalls = 0;
   const r = await handleInstagram(new Request(BASE + '/instagram/callback?code=X&state=forjado'), env(kv), graph);
+  ok(r.status !== 401, 'callback sem chave: não recusa por falta de chave');
   ok(r.status === 400 && kv.map.get(IG_KEY) === REC && graphCalls === 0, 'callback com state forjado: 400, conta ligada intacta'); }
 // mídia pública (o Graph precisa ler)
 { const kv = mockKv(); await kv.put('instagram:media:abc', 'x');
